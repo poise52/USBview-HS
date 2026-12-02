@@ -22,7 +22,7 @@ array :: [Builder] -> Builder
 array xs = singleton '[' <> mconcat (intersperse (singleton ',') xs) <> singleton ']'
 
 snapshotJSON :: [Node] -> TL.Text
-snapshotJSON roots = toLazyText (object [("schema", singleton '1'), ("controllers", array (map node roots))])
+snapshotJSON roots = toLazyText (object [("schema", singleton '2'), ("controllers", array (map node roots))])
   where
     node n = object $ [("id", quoted (show (nodeID n))), ("kind", quoted (nodeKind (kind n))),
                      ("title", quoted (title n)), ("subtitle", quoted (subtitle n)),
@@ -33,7 +33,7 @@ snapshotJSON roots = toLazyText (object [("schema", singleton '1'), ("controller
                            ("vendorProduct", maybe nullValue quoted (vendorProduct key)),
                            ("serial", maybe nullValue quoted (serial key))]
     nullValue = fromString "null"
-    fact f = object [("section", quoted (section f)), ("label", quoted (label f)), ("value", quoted (value f))]
+    fact f = object [("key", quoted (factKey f)), ("section", quoted (section f)), ("label", quoted (label f)), ("value", quoted (value f))]
 
 safeText :: String -> String
 safeText = map (\c -> if isControl c then ' ' else c)

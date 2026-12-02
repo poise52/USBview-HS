@@ -26,16 +26,18 @@ final class Inspector {
     private var visibleSurfaces = Set<Surface>()
     private var pollTask: Task<Void, Never>?
     private var interval: Int?
+    private var wasPaused = false
 
-    func observe(_ surface: Surface, every seconds: Int?) {
+    func observe(_ surface: Surface, every seconds: Int?,
+                 using capture: @escaping @Sendable () throws -> (Snapshot, Data) = Engine.capture) {
         let wasIdle = visibleSurfaces.isEmpty
-        visibleSurfaces.insert(surface)
-        guard wasIdle || interval != seconds else { return }
+        let inserted = visibleSurfaces.insert(surface).inserted
+        guard wasIdle || inserted || interval != seconds else { return }
         interval = seconds
         pollTask?.cancel()
         pollTask = Task {
             repeat {
-                await refresh()
+                await refresh(using: capture)
                 guard let seconds, !Task.isCancelled else { return }
                 do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             } while !Task.isCancelled
@@ -44,7 +46,11 @@ final class Inspector {
 
     func stopObserving(_ surface: Surface) {
         visibleSurfaces.remove(surface)
-        if visibleSurfaces.isEmpty { pollTask?.cancel(); pollTask = nil }
+        if visibleSurfaces.isEmpty {
+            pollTask?.cancel()
+            pollTask = nil
+            wasPaused = true
+        }
     }
 
     @discardableResult
@@ -56,7 +62,7 @@ final class Inspector {
             error = nil
             return next
         } catch {
-            if !Task.isCancelled { self.error = error }
+            if !Task.isCancelled && reconnectingID == nil { self.error = error }
             return nil
         }
     }
@@ -66,12 +72,14 @@ final class Inspector {
                    capture: @escaping @Sendable () throws -> (Snapshot, Data) = Engine.capture,
                    timeout: Duration = .seconds(10)) async {
         guard reconnectingID == nil else { return }
-        guard target.kind.isDevice, let entryID = UInt64(target.id), let snapshot,
+        guard target.kind == .device, target.exclusiveOwner == nil,
+              let entryID = UInt64(target.id), let snapshot,
               snapshot.nodes.contains(where: { $0.id == target.id && $0.kind == target.kind }) else {
             reconnectMessage = .unavailable(target.title)
             return
         }
         let previousIDs = Set(snapshot.nodes.map(\.id))
+        error = nil
         reconnectingID = target.id
         reconnectMessage = .resetting(target.title)
         defer {
@@ -105,7 +113,9 @@ final class Inspector {
     func apply(_ next: Snapshot, at time: Date) {
         let nodes = next.nodes
         let ids = Set(nodes.map(\.id))
-        if let previous = snapshot {
+        if wasPaused {
+            wasPaused = false
+        } else if let previous = snapshot {
             let before = previous.nodes.filter { $0.kind.isDevice }
             let after = nodes.filter { $0.kind.isDevice }
             let oldIDs = Set(before.map(\.id))

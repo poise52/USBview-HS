@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import os
 
 enum NodeKind: String, Codable {
     case controller, port, hub, device
@@ -25,6 +27,7 @@ enum NodeKind: String, Codable {
 }
 
 struct Field: Codable, Equatable, Sendable {
+    let key: String
     let section: String
     let label: String
     let value: String
@@ -54,11 +57,51 @@ struct USBNode: Identifiable, Codable, Equatable, Sendable {
 
     var all: [USBNode] { [self] + children.flatMap(\.all) }
 
+    var exclusiveOwner: String? {
+        fields.first(where: { $0.key == "driver" })?.value
+    }
+
+    func reconnectBlockedReason(_ strings: AppStrings) -> String? {
+        if let owner = exclusiveOwner {
+            if kind == .hub {
+                return strings.format("USB-хабы нельзя переподключить: устройство занято драйвером %@.", owner)
+            }
+            return strings.format("Устройство занято драйвером %@.", owner)
+        }
+        if kind == .hub {
+            return strings("USB-хабы нельзя переподключить.")
+        }
+        return nil
+    }
+
+    var storageBSDNames: [String] {
+        var seen = Set<String>()
+        var names: [String] = []
+        for item in all {
+            for field in item.fields where field.key == "bsdName" {
+                if seen.insert(field.value).inserted {
+                    names.append(field.value)
+                }
+            }
+        }
+        return names
+    }
+
+    var vendorID: String? {
+        let vidPid = fields.first(where: { $0.key == "vidPid" })?.value ?? identity?.vendorProduct
+        guard let vidPid, let colon = vidPid.firstIndex(of: ":") else { return nil }
+        return String(vidPid[..<colon]).uppercased()
+    }
+
+    var isUSB3: Bool {
+        usbSpeed == .superSpeed || (bcdUSB.map { $0 >= 0x0300 } ?? false)
+    }
+
     func filtered(by query: String, strings: AppStrings = .russian) -> USBNode? {
         if query.isEmpty || [strings.title(self), subtitle, id].contains(where: { $0.localizedCaseInsensitiveContains(query) }) {
             return self
         }
-        if fields.contains(where: { ["Производитель", "Серийный номер", "BSD-имя", "Интерфейс"].contains($0.label)
+        if fields.contains(where: { ["vendor", "serial", "bsdName", "networkInterface"].contains($0.key)
                 && $0.value.localizedCaseInsensitiveContains(query) }) { return self }
         var copy = self
         copy.children = children.compactMap { $0.filtered(by: query, strings: strings) }
@@ -66,10 +109,51 @@ struct USBNode: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+struct HubSummary: Equatable, Sendable {
+    let physicalCount: Int
+    let pairedIDs: Set<String>
+}
+
 struct Snapshot: Codable, Sendable {
     let schema: Int
     let controllers: [USBNode]
-    var nodes: [USBNode] { controllers.flatMap(\.all) }
+    let nodes: [USBNode]
+
+    enum CodingKeys: String, CodingKey { case schema, controllers }
+
+    init(schema: Int, controllers: [USBNode]) {
+        self.schema = schema
+        self.controllers = controllers
+        self.nodes = controllers.flatMap(\.all)
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let schema = try container.decode(Int.self, forKey: .schema)
+        let controllers = try container.decode([USBNode].self, forKey: .controllers)
+        self.init(schema: schema, controllers: controllers)
+    }
+
+    func hubSummary() -> HubSummary {
+        let totalHubs = nodes.filter { $0.kind == .hub }.count
+        var pairCount = 0
+        var pairedIDs = Set<String>()
+        for port in nodes where port.kind == .port {
+            let grouped = Dictionary(grouping: port.children.filter { $0.kind == .hub && $0.vendorID != nil }) {
+                $0.vendorID!
+            }
+            for hubs in grouped.values {
+                let usb2 = hubs.filter { !$0.isUSB3 }
+                let usb3 = hubs.filter(\.isUSB3)
+                let pairs = min(usb2.count, usb3.count)
+                guard pairs > 0 else { continue }
+                pairCount += pairs
+                pairedIDs.formUnion(usb2.prefix(pairs).map(\.id))
+                pairedIDs.formUnion(usb3.prefix(pairs).map(\.id))
+            }
+        }
+        return HubSummary(physicalCount: totalHubs - pairCount, pairedIDs: pairedIDs)
+    }
 }
 
 struct InspectorError: LocalizedError {
@@ -85,22 +169,74 @@ enum Engine {
     }
 
     static func capture() throws -> (Snapshot, Data) {
+        try capture(executableURL: executable)
+    }
+
+    static func capture(executableURL: URL,
+                        arguments: [String] = ["--dump-json"],
+                        timeout: TimeInterval = 5) throws -> (Snapshot, Data) {
         let task = Process()
-        task.executableURL = executable
-        task.arguments = ["--dump-json"]
-        let output = Pipe()
-        // Both streams share one pipe so neither can block the child while we drain the other.
-        task.standardOutput = output
-        task.standardError = output
+        task.executableURL = executableURL
+        task.arguments = arguments
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        task.standardOutput = stdoutPipe
+        task.standardError = stderrPipe
+
+        let exited = DispatchSemaphore(value: 0)
+        task.terminationHandler = { _ in exited.signal() }
         try task.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        task.waitUntilExit()
-        guard task.terminationStatus == 0 else {
-            throw InspectorError(String(decoding: data.prefix(4096), as: UTF8.self))
+
+        let stdoutHandle = stdoutPipe.fileHandleForReading
+        let stderrHandle = stderrPipe.fileHandleForReading
+        let stdoutBox = OSAllocatedUnfairLock(initialState: Data())
+        let stderrBox = OSAllocatedUnfairLock(initialState: Data())
+        let readGroup = DispatchGroup()
+
+        func drain(_ handle: FileHandle, into box: OSAllocatedUnfairLock<Data>) {
+            readGroup.enter()
+            DispatchQueue.global(qos: .utility).async {
+                defer { readGroup.leave() }
+                let data = handle.readDataToEndOfFile()
+                box.withLock { $0 = data }
+            }
         }
-        let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
-        guard snapshot.schema == 1 else { throw InspectorError("Неизвестная версия формата снимка.") }
-        return (snapshot, data)
+        drain(stdoutHandle, into: stdoutBox)
+        drain(stderrHandle, into: stderrBox)
+
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
+            task.terminate()
+            if exited.wait(timeout: .now() + 0.5) == .timedOut {
+                _ = kill(task.processIdentifier, SIGKILL)
+                _ = exited.wait(timeout: .now() + 0.5)
+            }
+            try? stdoutHandle.close()
+            try? stderrHandle.close()
+            _ = readGroup.wait(timeout: .now() + 0.5)
+            throw InspectorError("Превышено время ожидания чтения IORegistry.")
+        }
+
+        readGroup.wait()
+        let stdoutData = stdoutBox.withLock { $0 }
+        let stderrData = stderrBox.withLock { $0 }
+
+        guard task.terminationStatus == 0 else {
+            let errText = String(decoding: stderrData.prefix(4096), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !errText.isEmpty {
+                throw InspectorError(errText)
+            }
+            let outText = String(decoding: stdoutData.prefix(4096), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !outText.isEmpty {
+                throw InspectorError(outText)
+            }
+            throw InspectorError("Ошибка чтения IORegistry.", detail: " (exit \(task.terminationStatus))")
+        }
+
+        let snapshot = try JSONDecoder().decode(Snapshot.self, from: stdoutData)
+        guard snapshot.schema == 2 else { throw InspectorError("Неизвестная версия формата снимка.") }
+        return (snapshot, stdoutData)
     }
 
     static let queue = DispatchQueue(label: "local.usbviewhs.capture", qos: .utility)

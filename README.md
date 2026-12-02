@@ -28,15 +28,13 @@ This builds and opens `build/USBviewHS.app`. The bundle includes the Haskell exe
 
 ## Menu bar and settings
 
-Click the USB connector in the macOS menu bar to see connected devices. Click a device name to open its details, or use the reconnect button beside it. Resetting a device or hub requires confirmation. For a panel that stays above other windows, choose **USB mini window** at the bottom of the sidebar. It opens in the upper-left corner and can be moved.
+Click the USB connector in the macOS menu bar to see connected devices. Click a device name to open its details, or use the reconnect button beside it. Resetting a device requires confirmation. For a panel that stays above other windows, choose **USB mini window** at the bottom of the sidebar. It opens in the upper-left corner and can be moved.
 
 Open **Settings** from the bottom of the sidebar, from the gear in the compact panel, or with **⌘,** while USBview HS is active. You can switch languages, hide the menu bar icon, and set auto-refresh to 1, 2, 5, or 10 seconds. These preferences carry over to the next launch.
 
-## Reconnect a device or hub
+## Reconnect a device
 
 Select the device in the sidebar or overview, click **Reconnect…**, and confirm. USBview HS asks macOS to reset the device and reports whether it reappears on the same port.
-
-If the device has disappeared from the tree, you can reset its parent hub. This briefly disconnects every device on that branch. Eject any mounted volumes on the branch in Finder before resetting the hub.
 
 ## Inspect the USB tree
 

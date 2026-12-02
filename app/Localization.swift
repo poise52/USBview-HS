@@ -39,10 +39,11 @@ struct AppStrings: Sendable {
     }
 
     func value(_ field: Field) -> String {
-        switch field.label {
-        case "Соединение", "Запись", "Линк", "Ошибки линии", "Активные транспорты", "Выделенные транспорты", "Поддерживает":
+        switch field.key {
+        case "connectionActive", "writable", "linkStatus", "linkErrors",
+             "transportsActive", "transportsProvisioned", "transportsSupported":
             return self(field.value)
-        case "Класс USB", "Класс":
+        case "deviceClass", "interfaceClass":
             if field.value.hasPrefix("По интерфейсам · ") {
                 return format("По интерфейсам · %@", String(field.value.dropFirst("По интерфейсам · ".count)))
             }

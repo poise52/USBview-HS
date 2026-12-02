@@ -30,14 +30,18 @@ main = do
       forest = buildTree [raw 1 Controller "Bus" [] [hs,ss,separate]] [connector]
       nodes = walk forest
       has n labelText val = any (\f -> (label f,value f) == (labelText,val)) (facts n)
+      hasKey n keyText val = any (\f -> (factKey f,value f) == (keyText,val)) (facts n)
   must "merge explicit companions only" (map nodeID nodes == [1,4,100,200,6])
   must "decode little-endian port number" (any (\n -> nodeID n == 4 && title n == "Порт 2") nodes)
-  must "propagate connector state" (any (\n -> nodeID n == 4 && has n "Активные транспорты" "DisplayPort") nodes)
-  must "preserve fractional negotiated speed" (any (\n -> has n "Скорость USB" "1.5 Mb/s") nodes)
+  must "propagate connector state" (any (\n -> nodeID n == 4 && has n "Активные транспорты" "DisplayPort" && hasKey n "transportsActive" "DisplayPort") nodes)
+  must "preserve fractional negotiated speed" (any (\n -> has n "Скорость USB" "1.5 Mb/s" && hasKey n "usbSpeed" "1.5 Mb/s") nodes)
   must "attribute network / disk to nested device" (all (\n -> has n "BSD-имя" "disk20" == (nodeID n == 200)
-    && has n "Интерфейс" "en9" == (nodeID n == 200)) nodes)
+    && hasKey n "bsdName" "disk20" == (nodeID n == 200)
+    && has n "Интерфейс" "en9" == (nodeID n == 200)
+    && hasKey n "networkInterface" "en9" == (nodeID n == 200)) nodes)
   must "classify hub" (any (\n -> kind n == Hub && nodeID n == 100) nodes)
   let json = TL.unpack (snapshotJSON forest)
+  must "JSON includes schema 2 and field keys" ("\"schema\":2" `isInfixOf` json && "\"key\":\"bsdName\"" `isInfixOf` json)
   must "JSON escapes control characters, quotes and preserves Unicode" ("Клавиатура\\\"\\u000a\\u0000" `isInfixOf` json)
   must "terminal labels have no control characters" ('\NUL' `notElem` treeText forest)
   let previous = deviceIndex forest
@@ -45,5 +49,5 @@ main = do
   must "same device name re-enumerated with new registry ID" (map (\(s,n) -> (s,nodeID n)) (changes previous replug)
     == [("-",200),("+",300)])
   must "stable snapshot" (null (changes previous previous))
-  must "empty snapshot" (snapshotJSON [] == TL.pack "{\"schema\":1,\"controllers\":[]}")
+  must "empty snapshot" (snapshotJSON [] == TL.pack "{\"schema\":2,\"controllers\":[]}")
   putStrLn "OK · topology, connector, speed, attribution, hotplug, JSON"

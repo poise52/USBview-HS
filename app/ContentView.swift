@@ -19,7 +19,7 @@ struct ContentView: View {
         self.model = model
     }
 
-    private var rows: [TreeLine] {
+    private func visibleRows() -> [TreeLine] {
         func flatten(_ nodes: [USBNode], level: Int) -> [TreeLine] {
             nodes.flatMap { node in
                 [TreeLine(node: node, level: level)] +
@@ -30,6 +30,7 @@ struct ContentView: View {
     }
 
     var body: some View {
+        let rows = visibleRows()
         NavigationSplitView {
             List(selection: $model.selection) {
                 Label(s("Обзор"), systemImage: "square.grid.2x2").tag("overview")
@@ -96,7 +97,7 @@ struct ContentView: View {
                     .font(.callout).padding(10)
                     Divider()
                 }
-                if let error = model.error {
+                if model.reconnectingID == nil, let error = model.error {
                     Label(s.error(error), systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -105,6 +106,9 @@ struct ContentView: View {
                     if let node = snapshot.nodes.first(where: { $0.id == model.selection }) {
                         NodeDetails(node: node, canReconnect: model.reconnectingID == nil,
                                     reconnect: { requestedReconnect = $0 }).id(node.id)
+                    } else if let reconnectingID = model.reconnectingID, model.selection == reconnectingID {
+                        ProgressView(s("Устройство переподключается…"))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         Overview(snapshot: snapshot, select: { model.selection = $0 })
                     }
@@ -151,13 +155,14 @@ private struct Overview: View {
 
     var body: some View {
         let devices = snapshot.nodes.filter { $0.kind.isDevice }
+        let hubs = snapshot.hubSummary()
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(s("Обзор USB")).font(.largeTitle.bold())
                 HStack(spacing: 28) {
                     metric(snapshot.controllers.count, "Контроллеры")
                     metric(snapshot.nodes.filter { $0.kind == .port }.count, "Порты")
-                    metric(devices.filter { $0.kind == .hub }.count, "Хабы")
+                    metric(hubs.physicalCount, "Хабы")
                     metric(devices.filter { $0.kind == .device }.count, "Периферия")
                 }
                 Divider()
@@ -170,7 +175,17 @@ private struct Overview: View {
                         HStack(spacing: 12) {
                             Image(systemName: node.kind.symbol).foregroundStyle(.tint).frame(width: 26)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(node.title).font(.body.weight(.medium))
+                                HStack(spacing: 8) {
+                                    Text(node.title).font(.body.weight(.medium))
+                                    if hubs.pairedIDs.contains(node.id) {
+                                        Text(s("часть USB3-хаба"))
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(.quaternary, in: Capsule())
+                                    }
+                                }
                                 Text(node.subtitle).font(.caption.monospaced()).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -204,9 +219,17 @@ private struct NodeDetails: View {
                 Text(s.title(node)).font(.largeTitle.bold()).textSelection(.enabled)
                 if !node.subtitle.isEmpty { Text(node.subtitle).font(.body.monospaced()).textSelection(.enabled) }
                 if node.kind.isDevice {
-                    HStack {
-                        Button(s("Переподключить…")) { reconnect(node) }.disabled(!canReconnect)
-                        Button(s("Дескрипторы конфигураций…")) { showDescriptors = true }
+                    let blockedReason = node.reconnectBlockedReason(s)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Button(s("Переподключить…")) { reconnect(node) }
+                                .disabled(!canReconnect || blockedReason != nil)
+                                .help(blockedReason ?? s("Переподключить…"))
+                            Button(s("Дескрипторы конфигураций…")) { showDescriptors = true }
+                        }
+                        if let blockedReason {
+                            Text(blockedReason).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 let sections = node.fields.reduce(into: [String]()) { if !$0.contains($1.section) { $0.append($1.section) } }
@@ -266,7 +289,9 @@ private struct DescriptorSheet: View {
             do {
                 guard let id = UInt64(node.id) else { throw InspectorError("Некорректный Entry ID.") }
                 let strings = s
-                output = try await Engine.read { try Descriptors.read(id, strings: strings) }
+                let speed = node.usbSpeed
+                let bcdUSB = node.bcdUSB
+                output = try await Engine.read { try Descriptors.read(id, speed: speed, bcdUSB: bcdUSB, strings: strings) }
             } catch { if !Task.isCancelled { output = s.error(error) } }
         }
     }

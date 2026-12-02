@@ -10,8 +10,7 @@ enum USBReconnect {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, match)
         guard service != 0 else { throw InspectorError("Устройство уже отключилось.") }
         defer { IOObjectRelease(service) }
-        guard IOObjectConformsTo(service, "IOUSBHostDevice") != 0
-                || IOObjectConformsTo(service, "IOUSBDevice") != 0 else {
+        guard IOObjectConformsTo(service, "IOUSBHostDevice") != 0 else {
             throw InspectorError("Выбранная запись не является USB-устройством.")
         }
         do {

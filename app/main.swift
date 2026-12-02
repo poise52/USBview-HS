@@ -22,7 +22,7 @@ struct USBInspectorApp: App {
         .defaultSize(width: 1030, height: 720)
 
         Window(AppStrings(language)("Мини-окно USB"), id: "compact") {
-            MenuPanel(model: model)
+            MenuPanel(model: model, surface: .compact)
                 .modifier(ObserveUSB(model: model, surface: .compact))
                 .modifier(InterfaceLocale())
         }
@@ -34,7 +34,7 @@ struct USBInspectorApp: App {
         Settings { InspectorSettings().modifier(InterfaceLocale()) }
 
         MenuBarExtra("USBview HS", systemImage: "cable.connector", isInserted: $showsMenu) {
-            MenuPanel(model: model)
+            MenuPanel(model: model, surface: .menuBar)
                 .modifier(ObserveUSB(model: model, surface: .menuBar))
                 .modifier(InterfaceLocale())
         }
@@ -42,9 +42,14 @@ struct USBInspectorApp: App {
     }
 }
 
+private let cliUsage = """
+USBviewHS [--dump-tree | --dump-json | --details | --descriptors | --storage | --network | --watch]
+По умолчанию выводит дерево USB (в CLI). --watch отслеживает изменения каждые 2 секунды.
+"""
+
 private func runCLI(_ args: [String]) throws -> Int32 {
     if args == ["--help"] {
-        print("USBviewHS [--dump-tree | --dump-json | --details | --descriptors | --network | --storage | --watch]")
+        print(cliUsage)
         return 0
     }
     if args == ["--descriptors"] {
@@ -55,11 +60,16 @@ private func runCLI(_ args: [String]) throws -> Int32 {
         for device in devices {
             guard let id = UInt64(device.id) else { throw InspectorError("Некорректный Entry ID.") }
             print(device.title.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined())
-            do { print(try Descriptors.read(id)) }
+            do { print(try Descriptors.read(id, speed: device.usbSpeed, bcdUSB: device.bcdUSB)) }
             catch { print(error.localizedDescription); status = 1 }
             print()
         }
         return status
+    }
+    let engineArgs = ["--dump-tree", "--dump-json", "--details", "--storage", "--network", "--watch"]
+    guard args.count == 1, engineArgs.contains(args[0]) else {
+        FileHandle.standardError.write(Data((cliUsage + "\n").utf8))
+        return 1
     }
     let path = Engine.executable.path
     let argv = ([path] + args).map { strdup($0) } + [nil]

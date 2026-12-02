@@ -16,7 +16,7 @@ import Properties
 import Registry
 
 data Kind = Bus | Socket | Hub | Peripheral deriving (Eq, Show)
-data Fact = Fact { section :: String, label :: String, value :: String } deriving (Eq, Show)
+data Fact = Fact { factKey :: String, section :: String, label :: String, value :: String } deriving (Eq, Show)
 data DeviceIdentity = DeviceIdentity { registryPath :: String, locationID :: Maybe Int64,
                                        vendorProduct :: Maybe String, serial :: Maybe String } deriving (Eq, Show)
 data Node = Node { nodeID :: Word64, kind :: Kind, title :: String, subtitle :: String,
@@ -51,14 +51,15 @@ hex :: (Integral a, Show a) => Int -> a -> String
 hex width x | x < 0 = "-" ++ hex width (negate (toInteger x))
 hex width x = let digits = map toUpper (showHex x "") in replicate (width - length digits) '0' ++ digits
 
-group :: String -> [(String, Maybe String)] -> [Fact]
-group s = mapMaybe (\(k,v) -> Fact s k <$> v)
+group :: String -> [(String, String, Maybe String)] -> [Fact]
+group s = mapMaybe (\(k, l, v) -> Fact k s l <$> v)
 
 identification :: Raw -> [Fact]
 identification r = group "IORegistry"
-  [("Класс IOKit", Just (cls r)), ("Entry ID", Just ("0x" ++ hex 1 (rid r))),
-   ("Location ID", ("0x" ++) . hex 8 <$> num r "locationID"),
-   ("Путь", if null (path r) then Nothing else Just (path r))]
+  [("iokitClass", "Класс IOKit", Just (cls r)),
+   ("entryID", "Entry ID", Just ("0x" ++ hex 1 (rid r))),
+   ("locationID", "Location ID", ("0x" ++) . hex 8 <$> num r "locationID"),
+   ("path", "Путь", if null (path r) then Nothing else Just (path r))]
 
 firstNum :: Raw -> [String] -> Maybe Int64
 firstNum r = listToMaybe . mapMaybe (num r)
@@ -126,9 +127,9 @@ buildTree roots connectors = map bus (sortOn order roots)
     order r = (num r "locationID", rid r)
     bus r = Node (rid r) Bus (name r) (intercalate " · " (catMaybes
       [(("USB " ++) <$> str r "UsbHostControllerProtocolRevision"), (("0x" ++) . hex 8 <$> num r "locationID")]))
-      (group "Контроллер" [("Драйвер", str r "CFBundleIdentifier"),
-        ("Ревизия контроллера", str r "UsbHostControllerProtocolRevision"),
-        ("Максимум уровней", show <$> num r "UsbHostControllerTierLimit")] ++ identification r)
+      (group "Контроллер" [("controllerDriver", "Драйвер", str r "CFBundleIdentifier"),
+        ("controllerRevision", "Ревизия контроллера", str r "UsbHostControllerProtocolRevision"),
+        ("tierLimit", "Максимум уровней", show <$> num r "UsbHostControllerTierLimit")] ++ identification r)
       (forest (descendants r)) Nothing
     forest rs =
       let (ports, devs) = partition ((== Port) . role) (frontier rs)
@@ -152,13 +153,13 @@ buildTree roots connectors = map bus (sortOn order roots)
               then Hub else Peripheral
           desc = intercalate " · " (catMaybes [ids, speed r])
           info = group "Устройство"
-            [("VID:PID", ids), ("Производитель", vendor), ("Скорость USB", speed r),
-             ("Серийный номер", serialNumber),
-             ("Версия USB", version <$> num r "bcdUSB"), ("Версия устройства", version <$> num r "bcdDevice"),
-             ("Класс USB", className <$> num r "bDeviceClass"), ("Подкласс", show <$> num r "bDeviceSubClass"),
-             ("Протокол", show <$> num r "bDeviceProtocol"), ("Адрес USB", show <$> num r "USB Address"),
-             ("Активная конфигурация", show <$> num r "kUSBCurrentConfiguration"),
-             ("Всего конфигураций", show <$> num r "bNumConfigurations"), ("Драйвер", str r "UsbExclusiveOwner")]
+            [("vidPid", "VID:PID", ids), ("vendor", "Производитель", vendor), ("usbSpeed", "Скорость USB", speed r),
+             ("serial", "Серийный номер", serialNumber),
+             ("usbVersion", "Версия USB", version <$> num r "bcdUSB"), ("deviceVersion", "Версия устройства", version <$> num r "bcdDevice"),
+             ("deviceClass", "Класс USB", className <$> num r "bDeviceClass"), ("deviceSubclass", "Подкласс", show <$> num r "bDeviceSubClass"),
+             ("deviceProtocol", "Протокол", show <$> num r "bDeviceProtocol"), ("usbAddress", "Адрес USB", show <$> num r "USB Address"),
+             ("activeConfiguration", "Активная конфигурация", show <$> num r "kUSBCurrentConfiguration"),
+             ("configurationCount", "Всего конфигураций", show <$> num r "bNumConfigurations"), ("driver", "Драйвер", str r "UsbExclusiveOwner")]
       in Node (rid r) k deviceTitle desc (info ++ concatMap extraFacts (sortOn rid (auxiliary (descendants r))) ++ identification r)
            (forest (descendants r)) (Just identity)
     version n =
@@ -169,11 +170,11 @@ buildTree roots connectors = map bus (sortOn order roots)
 
 portFacts :: Raw -> [Fact]
 portFacts r = group (protocol r ++ " · " ++ name r)
-  [("Лимит при работе", amps "kUSBWakePortCurrentLimit"), ("Лимит во сне", amps "kUSBSleepPortCurrentLimit"),
-   ("Подключения", count "kPortStatConnectCount"), ("Перегрузки по току", count "kPortStatOverCurrentCount"),
-   ("Ошибки перечисления", count "kPortStatEnumerationFailureCount"), ("Ошибки адресации", count "kPortStatAddressFailureCount"),
-   ("Ошибки линии", linkErrors <$> num r "link-error-count"), ("Пробуждения", count "kPortStatRemoteWakeCount"),
-   ("Путь", Just (path r))]
+  [("wakeCurrentLimit", "Лимит при работе", amps "kUSBWakePortCurrentLimit"), ("sleepCurrentLimit", "Лимит во сне", amps "kUSBSleepPortCurrentLimit"),
+   ("connectCount", "Подключения", count "kPortStatConnectCount"), ("overcurrentCount", "Перегрузки по току", count "kPortStatOverCurrentCount"),
+   ("enumerationFailures", "Ошибки перечисления", count "kPortStatEnumerationFailureCount"), ("addressFailures", "Ошибки адресации", count "kPortStatAddressFailureCount"),
+   ("linkErrors", "Ошибки линии", linkErrors <$> num r "link-error-count"), ("remoteWakes", "Пробуждения", count "kPortStatRemoteWakeCount"),
+   ("path", "Путь", Just (path r))]
   where
     amps k = (++ " mA") . show <$> num r k
     count k = show <$> num r k
@@ -182,9 +183,9 @@ portFacts r = group (protocol r ++ " · " ++ name r)
 
 connectorFacts :: Raw -> [Fact]
 connectorFacts r = group "Разъём"
-  [("Тип", str r "PortTypeDescription"), ("Соединение", yesNo <$> flag r "ConnectionActive"),
-   ("Поддерживает", list "TransportsSupported"), ("Выделенные транспорты", list "TransportsProvisioned"),
-   ("Активные транспорты", list "TransportsActive"), ("Перегрузки по току", show <$> num r "Overcurrent Count")]
+  [("connectorType", "Тип", str r "PortTypeDescription"), ("connectionActive", "Соединение", yesNo <$> flag r "ConnectionActive"),
+   ("transportsSupported", "Поддерживает", list "TransportsSupported"), ("transportsProvisioned", "Выделенные транспорты", list "TransportsProvisioned"),
+   ("transportsActive", "Активные транспорты", list "TransportsActive"), ("overcurrentCount", "Перегрузки по току", show <$> num r "Overcurrent Count")]
   where
     list k = case Map.lookup k (props r) of
       Just (Strings ss) -> Just (if null ss then "Нет" else intercalate ", " ss)
@@ -197,16 +198,16 @@ yesNo False = "Нет"
 extraFacts :: Raw -> [Fact]
 extraFacts r = case role r of
   Interface -> group ("Интерфейс " ++ fromMaybe (name r) (count "bInterfaceNumber"))
-    [("Класс", className <$> num r "bInterfaceClass"), ("Подкласс", count "bInterfaceSubClass"),
-     ("Протокол", count "bInterfaceProtocol"), ("Конечные точки", count "bNumEndpoints"),
-     ("Альтернативная настройка", count "bAlternateSetting"), ("Драйвер", str r "UsbExclusiveOwner")]
+    [("interfaceClass", "Класс", className <$> num r "bInterfaceClass"), ("interfaceSubclass", "Подкласс", count "bInterfaceSubClass"),
+     ("interfaceProtocol", "Протокол", count "bInterfaceProtocol"), ("endpointCount", "Конечные точки", count "bNumEndpoints"),
+     ("alternateSetting", "Альтернативная настройка", count "bAlternateSetting"), ("interfaceDriver", "Драйвер", str r "UsbExclusiveOwner")]
   Media -> group ("Накопитель · " ++ bsd)
-    [("BSD-имя", str r "BSD Name"), ("Размер", (++ " B") <$> count "Size"),
-     ("Тип", str r "Content"), ("Запись", yesNo <$> flag r "Writable")]
+    [("bsdName", "BSD-имя", str r "BSD Name"), ("mediaSize", "Размер", (++ " B") <$> count "Size"),
+     ("mediaContent", "Тип", str r "Content"), ("writable", "Запись", yesNo <$> flag r "Writable")]
   Network -> group ("Сеть · " ++ bsd)
-    [("Интерфейс", str r "BSD Name"), ("MTU", count "IOMaxTransferUnit"),
-     ("Скорость Ethernet", num r "IOLinkSpeed" >>= \n -> if n > 0 then Just (rate n) else Nothing),
-     ("Линк", num r "IOLinkStatus" >>= link), ("MAC", mac)]
+    [("networkInterface", "Интерфейс", str r "BSD Name"), ("mtu", "MTU", count "IOMaxTransferUnit"),
+     ("ethernetSpeed", "Скорость Ethernet", num r "IOLinkSpeed" >>= \n -> if n > 0 then Just (rate n) else Nothing),
+     ("linkStatus", "Линк", num r "IOLinkStatus" >>= link), ("macAddress", "MAC", mac)]
   _ -> []
   where
     count k = show <$> num r k

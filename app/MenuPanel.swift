@@ -3,15 +3,28 @@ import SwiftUI
 struct MenuPanel: View {
     private let deviceRowHeight: CGFloat = 44
     let model: Inspector
+    let surface: Inspector.Surface
     @Environment(\.appStrings) private var s
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
     @State private var target: USBNode?
 
+    private func closeIfMenuBar() {
+        guard surface == .menuBar else { return }
+        let panel = NSApp.keyWindow
+        dismiss()
+        if let panel, panel.isVisible {
+            let id = panel.identifier?.rawValue ?? ""
+            if !id.hasPrefix("inspector") && !id.hasPrefix("compact") {
+                panel.close()
+            }
+        }
+    }
+
     private func openInspector(_ id: String) {
         model.selection = id
-        dismiss()
+        closeIfMenuBar()
         NSApp.activate()
         openWindow(id: "inspector")
     }
@@ -25,7 +38,7 @@ struct MenuPanel: View {
                     Label(s("Обновить"), systemImage: "arrow.clockwise")
                 }.labelStyle(.iconOnly)
                 Button {
-                    dismiss()
+                    closeIfMenuBar()
                     NSApp.activate()
                     openSettings()
                 } label: {
@@ -33,7 +46,7 @@ struct MenuPanel: View {
                 }.labelStyle(.iconOnly)
             }
             Divider()
-            if let error = model.error {
+            if model.reconnectingID == nil, let error = model.error {
                 Label(s.error(error), systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.secondary)
             }
@@ -45,6 +58,7 @@ struct MenuPanel: View {
                     ScrollView {
                         VStack(spacing: 0) {
                             ForEach(devices) { node in
+                                let blockedReason = node.reconnectBlockedReason(s)
                                 HStack(spacing: 8) {
                                     Button { openInspector(node.id) } label: {
                                         HStack(spacing: 10) {
@@ -57,11 +71,11 @@ struct MenuPanel: View {
                                         }.contentShape(Rectangle())
                                     }.buttonStyle(.plain)
                                     Button { target = node } label: {
-                                        Label(s.format("Переподключить «%@»?", node.title), systemImage: "arrow.triangle.2.circlepath")
+                                        Label(s.format("Переподключить %@", node.title), systemImage: "arrow.triangle.2.circlepath")
                                     }
                                     .labelStyle(.iconOnly)
-                                    .help(s("Переподключить…"))
-                                    .disabled(model.reconnectingID != nil)
+                                    .help(blockedReason ?? s("Переподключить…"))
+                                    .disabled(model.reconnectingID != nil || blockedReason != nil)
                                 }.frame(minHeight: deviceRowHeight)
                             }
                         }
@@ -75,7 +89,16 @@ struct MenuPanel: View {
                 ProgressView(s("Чтение IORegistry…")).controlSize(.small)
             }
             if let message = model.reconnectMessage {
-                Text(message.text(s)).font(.callout)
+                HStack(alignment: .top, spacing: 8) {
+                    if model.reconnectingID != nil { ProgressView().controlSize(.small) }
+                    Text(message.text(s)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if model.reconnectingID == nil {
+                        Button { model.reconnectMessage = nil } label: {
+                            Label(s("Закрыть сообщение"), systemImage: "xmark")
+                        }.buttonStyle(.borderless).labelStyle(.iconOnly)
+                    }
+                }
             }
             Divider()
             Button(s("Открыть USB-инспектор")) { openInspector("overview") }
@@ -101,10 +124,10 @@ struct ConfirmReconnect: ViewModifier {
                 Task { await model.reconnect(node) }
             }
         } message: { node in
-            if node.kind == .hub {
-                Text(s("Устройства на этой ветке хаба временно отключатся. Перед сбросом извлеките подключённые к ней тома."))
-            } else if node.fields.contains(where: { $0.label == "BSD-имя" }) {
-                Text(s("Сначала извлеките тома этого накопителя в Finder. Сброс прерывает операции с диском."))
+            let disks = node.storageBSDNames
+            if !disks.isEmpty {
+                Text(s.format("Сначала извлеките тома этого накопителя (%@) в Finder. Сброс прерывает операции с диском.",
+                              disks.joined(separator: ", ")))
             } else {
                 Text(s("macOS кратко отключит это USB-устройство и попробует подключить его заново."))
             }
