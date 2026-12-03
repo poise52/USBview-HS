@@ -6,6 +6,8 @@ USBview HS is a USB inspector for macOS. It shows how devices connect through po
 
 The app pairs a SwiftUI window with a Haskell command-line tool. Both read the same USB topology from the macOS I/O Registry. The interface opens in Russian. Choose **English** in **Настройки → Язык интерфейса** to switch immediately.
 
+![USBview HS overview](assets/overview.png)
+
 ## Install on Apple Silicon
 
 On macOS 15 or later, download the archive ending in `-macos-arm64.zip` from [GitHub Releases](https://github.com/poise52/USBview-HS/releases), unzip it, and move `USBviewHS.app` to Applications. Release builds use an ad hoc signature and are not notarized by Apple.
@@ -32,9 +34,13 @@ Click the USB connector in the macOS menu bar to see connected devices. Click a 
 
 Open **Settings** from the bottom of the sidebar, from the gear in the compact panel, or with **⌘,** while USBview HS is active. You can switch languages, hide the menu bar icon, and set auto-refresh to 1, 2, 5, or 10 seconds. These preferences carry over to the next launch.
 
+<img src="assets/mini-window.png" alt="USBview HS mini window" width="380">
+
 ## Reconnect a device
 
 Select the device in the sidebar or overview, click **Reconnect…**, and confirm. USBview HS asks macOS to reset the device and reports whether it reappears on the same port.
+
+![Reconnecting a USB device in USBview HS](assets/reconnect-demo.gif)
 
 ## Inspect the USB tree
 
