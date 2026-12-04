@@ -3,6 +3,7 @@
 <plist version="1.0"><dict>
     <key>CFBundleIdentifier</key><string>local.usbviewhs.inspector</string>
     <key>CFBundleExecutable</key><string>USBviewHS</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleName</key><string>USBview HS</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>

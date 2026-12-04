@@ -17,6 +17,7 @@ extra-source-files:
     Makefile
     app/*.swift
     app/Info.plist
+    app/AppIcon.icns
     app/en.lproj/Localizable.strings
     tests/AppTest.swift
 

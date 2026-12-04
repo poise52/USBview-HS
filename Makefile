@@ -19,6 +19,7 @@ CABAL_FLAGS := --with-compiler="$(GHC)" -O2 --disable-executable-dynamic
 APP := build/USBviewHS.app
 ENGINE := $(APP)/Contents/Helpers/usbview-hs
 UI := $(APP)/Contents/MacOS/USBviewHS
+ICON := $(APP)/Contents/Resources/AppIcon.icns
 LPROJ_SRC := $(wildcard app/*.lproj/Localizable.strings)
 STRINGS := $(patsubst app/%,$(APP)/Contents/Resources/%,$(LPROJ_SRC))
 HS := $(wildcard engine/*.hs)
@@ -45,11 +46,15 @@ $(APP)/Contents/Resources/%.lproj/Localizable.strings: app/%.lproj/Localizable.s
 	@mkdir -p $(@D)
 	cp $< $@
 
+$(ICON): app/AppIcon.icns
+	@mkdir -p $(@D)
+	cp $< $@
+
 $(APP)/Contents/Resources/LICENSE: LICENSE
 	@mkdir -p $(@D)
 	cp $< $@
 
-$(APP)/Contents/_CodeSignature/CodeResources: $(ENGINE) $(UI) $(APP)/Contents/Info.plist $(STRINGS) $(APP)/Contents/Resources/LICENSE
+$(APP)/Contents/_CodeSignature/CodeResources: $(ENGINE) $(UI) $(APP)/Contents/Info.plist $(ICON) $(STRINGS) $(APP)/Contents/Resources/LICENSE
 	codesign --force --sign - $(APP)
 
 run: build

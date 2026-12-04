@@ -1,4 +1,4 @@
-# USBview HS
+# <img src="../assets/logo.png" alt="USBview HS" width="40" align="absmiddle"> USBview HS
 
 [English](../README.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md) · **فارسی**
 
