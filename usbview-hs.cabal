@@ -10,7 +10,9 @@ build-type:    Simple
 tested-with:   GHC == 9.10.3
 extra-doc-files:
     README.md
-    README.ru.md
+    docs/README.ru.md
+    docs/README.zh-CN.md
+    docs/README.fa.md
 extra-source-files:
     Makefile
     app/*.swift

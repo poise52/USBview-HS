@@ -1,6 +1,6 @@
 # USBview HS
 
-**English** · [Русский](README.ru.md)
+**English** · [简体中文](docs/README.zh-CN.md) · [Русский](docs/README.ru.md) · [فارسی](docs/README.fa.md)
 
 USBview HS is a USB inspector for macOS. It shows how devices connect through ports and hubs and lets you reconnect a device from the USB tree.
 
