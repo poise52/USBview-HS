@@ -50,4 +50,65 @@ main = do
     == [("-",200),("+",300)])
   must "stable snapshot" (null (changes previous previous))
   must "empty snapshot" (snapshotJSON [] == TL.pack "{\"schema\":2,\"controllers\":[]}")
-  putStrLn "OK · topology, connector, speed, attribution, hotplug, JSON"
+
+  -- Companion port sort order when first lane lacks port number
+  let p1 = raw 10 Port "Port1" [("PortNumber", Number 1), ("locationID", Number 0x10)] []
+      p2a = raw 11 Port "Port2HS" [("locationID", Number 0x05), ("UsbProtocolCompanion (3.x)", Str "IOService:/12")] []
+      p2b = raw 12 Port "Port2SS" [("locationID", Number 0x20), ("PortNumber", Number 2), ("link-error-count", Number 65535)] []
+      sortTree = buildTree [raw 1 Controller "Bus" [] [p2a, p1, p2b]] []
+      portTitles = [title n | n <- walk sortTree, kind n == Socket]
+  must "companion port sorts by group port number even when first lane lacks one" (portTitles == ["Порт 1", "Порт 2"])
+  must "link-error-count 65535 formatted with limit note"
+    (any (\n -> nodeID n == 11 && hasKey n "linkErrors" "0xFFFF (предельное значение)") (walk sortTree))
+
+  -- Empty port path omitted in portFacts
+  let emptyPathPort = Raw 13 Port "NoPath" "AppleUSB30XHCIARMPort" "" Map.empty []
+      emptyPathTree = buildTree [raw 1 Controller "Bus" [] [emptyPathPort]] []
+  must "empty path omitted in portFacts"
+    (all (\n -> nodeID n /= 13 || not (any ((== "path") . factKey) (facts n))) (walk emptyPathTree))
+
+  -- factKey-based filtering via detailsText
+  let storageOut = detailsText ((`elem` ["bsdName", "mediaSize", "mediaContent", "writable"]) . factKey) forest
+      networkOut = detailsText ((`elem` ["networkInterface", "mtu", "ethernetSpeed", "linkStatus", "macAddress"]) . factKey) forest
+  must "factKey storage filtering includes disk20 and excludes en9"
+    ("disk20" `isInfixOf` storageOut && not ("en9" `isInfixOf` storageOut))
+  must "factKey network filtering includes en9 and excludes disk20"
+    ("en9" `isInfixOf` networkOut && not ("disk20" `isInfixOf` networkOut))
+
+  -- DeviceIdentity JSON (populated vs null fields) & negative bcdUSB guard
+  let fullDev = dev 301 "Full" [("locationID", Number 0x03100000), ("kUSBSerialNumberString", Str "SN-42"), ("bcdUSB", Number 0x0320)] []
+      sparseDev = raw 302 Device "Sparse" [("bcdUSB", Number (-1))] []
+      idTree = buildTree [raw 1 Controller "Bus" [] [fullDev, sparseDev]] []
+      idJson = TL.unpack (snapshotJSON idTree)
+  must "DeviceIdentity JSON populates locationID, vendorProduct, serial"
+    ("\"locationID\":51380224,\"vendorProduct\":\"0001:0002\",\"serial\":\"SN-42\"" `isInfixOf` idJson)
+  must "DeviceIdentity JSON emits nulls when optional fields absent"
+    ("\"locationID\":null,\"vendorProduct\":null,\"serial\":null" `isInfixOf` idJson)
+  must "negative bcdUSB does not emit 0x-..."
+    (any (\n -> nodeID n == 302 && hasKey n "usbVersion" "-1") (walk idTree))
+
+  -- Nested hubs (Hub -> Port -> Hub -> Port -> Device)
+  let leaf = dev 404 "Leaf" [] []
+      innerPort = raw 403 Port "InnerPort" [("PortNumber", Number 1)] [leaf]
+      innerHub = raw 402 Device "InnerHub" [] [innerPort]
+      outerPort = raw 401 Port "OuterPort" [("PortNumber", Number 1)] [innerHub]
+      outerHub = dev 400 "OuterHub" [("bDeviceClass", Number 9)] [outerPort]
+      nestedNodes = walk (buildTree [raw 1 Controller "Bus" [] [outerHub]] [])
+  must "nested hubs classify both hubs and preserve hierarchy"
+    (map (\n -> (nodeID n, kind n)) nestedNodes == [(1,Bus),(400,Hub),(401,Socket),(402,Hub),(403,Socket),(404,Peripheral)])
+
+  -- Network IOLinkStatus bitmask & IOMACAddress
+  let netActive = raw 501 Network "en1" [("BSD Name", Str "en1"), ("IOLinkStatus", Number 3), ("IOMACAddress", Bytes (BS.pack [0xAA,0xBB,0xCC,0xDD,0xEE,0x01]))] []
+      netDown   = raw 502 Network "en2" [("BSD Name", Str "en2"), ("IOLinkStatus", Number 1), ("IOMACAddress", Bytes (BS.pack [0xAA,0xBB]))] []
+      netUnk    = raw 503 Network "en3" [("BSD Name", Str "en3"), ("IOLinkStatus", Number 0)] []
+      netDev    = dev 500 "NIC" [] [netActive, netDown, netUnk]
+      netNodes  = walk (buildTree [raw 1 Controller "Bus" [] [netDev]] [])
+      nicFacts  = concatMap facts (filter ((== 500) . nodeID) netNodes)
+  must "IOLinkStatus bitmask renders active/down and omits invalid"
+    (any (\f -> (factKey f, value f) == ("linkStatus", "Активен")) nicFacts
+     && any (\f -> (factKey f, value f) == ("linkStatus", "Отключён")) nicFacts
+     && length (filter ((== "linkStatus") . factKey) nicFacts) == 2)
+  must "IOMACAddress formats 6-byte MAC and ignores malformed length"
+    (filter ((== "macAddress") . factKey) nicFacts == [Fact "macAddress" "Сеть · en1" "MAC" "AA:BB:CC:DD:EE:01"])
+
+  putStrLn "OK · topology, connector, speed, attribution, hotplug, JSON, edge cases"

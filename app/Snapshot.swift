@@ -41,7 +41,7 @@ struct DeviceIdentity: Codable, Equatable, Sendable {
 
     func matches(_ other: Self) -> Bool {
         guard vendorProduct == other.vendorProduct, serial == other.serial else { return false }
-        if !path.isEmpty { return path == other.path }
+        if !path.isEmpty || !other.path.isEmpty { return path == other.path }
         return locationID != nil && locationID == other.locationID && vendorProduct != nil
     }
 }
@@ -98,13 +98,14 @@ struct USBNode: Identifiable, Codable, Equatable, Sendable {
     }
 
     func filtered(by query: String, strings: AppStrings = .russian) -> USBNode? {
-        if query.isEmpty || [strings.title(self), subtitle, id].contains(where: { $0.localizedCaseInsensitiveContains(query) }) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || [strings.title(self), subtitle, id].contains(where: { $0.localizedCaseInsensitiveContains(trimmed) }) {
             return self
         }
         if fields.contains(where: { ["vendor", "serial", "bsdName", "networkInterface"].contains($0.key)
-                && $0.value.localizedCaseInsensitiveContains(query) }) { return self }
+                && $0.value.localizedCaseInsensitiveContains(trimmed) }) { return self }
         var copy = self
-        copy.children = children.compactMap { $0.filtered(by: query, strings: strings) }
+        copy.children = children.compactMap { $0.filtered(by: trimmed, strings: strings) }
         return copy.children.isEmpty ? nil : copy
     }
 }
@@ -197,7 +198,7 @@ enum Engine {
             readGroup.enter()
             DispatchQueue.global(qos: .utility).async {
                 defer { readGroup.leave() }
-                let data = handle.readDataToEndOfFile()
+                let data = (try? handle.readToEnd()) ?? Data()
                 box.withLock { $0 = data }
             }
         }
@@ -207,16 +208,19 @@ enum Engine {
         if exited.wait(timeout: .now() + timeout) == .timedOut {
             task.terminate()
             if exited.wait(timeout: .now() + 0.5) == .timedOut {
-                _ = kill(task.processIdentifier, SIGKILL)
+                let pid = task.processIdentifier
+                if pid > 0 { _ = kill(pid, SIGKILL) }
                 _ = exited.wait(timeout: .now() + 0.5)
             }
+            _ = readGroup.wait(timeout: .now() + 0.5)
             try? stdoutHandle.close()
             try? stderrHandle.close()
-            _ = readGroup.wait(timeout: .now() + 0.5)
             throw InspectorError("Превышено время ожидания чтения IORegistry.")
         }
 
-        readGroup.wait()
+        _ = readGroup.wait(timeout: .now() + 2)
+        try? stdoutHandle.close()
+        try? stderrHandle.close()
         let stdoutData = stdoutBox.withLock { $0 }
         let stderrData = stderrBox.withLock { $0 }
 
@@ -240,13 +244,26 @@ enum Engine {
     }
 
     static let queue = DispatchQueue(label: "local.usbviewhs.capture", qos: .utility)
+    static let deviceQueue = DispatchQueue(label: "local.usbviewhs.device", qos: .userInitiated)
 
-    static func read<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    static func read<T: Sendable>(on queue: DispatchQueue = Engine.queue,
+                                  _ work: @escaping @Sendable () throws -> T) async throws -> T {
         try Task.checkCancellation()
-        let result: T = try await withCheckedThrowingContinuation { continuation in
-            queue.async { continuation.resume(with: Result(catching: work)) }
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler {
+            let result: T = try await withCheckedThrowingContinuation { continuation in
+                queue.async {
+                    if cancelled.withLock({ $0 }) {
+                        continuation.resume(throwing: CancellationError())
+                        return
+                    }
+                    continuation.resume(with: Result(catching: work))
+                }
+            }
+            try Task.checkCancellation()
+            return result
+        } onCancel: {
+            cancelled.withLock { $0 = true }
         }
-        try Task.checkCancellation()
-        return result
     }
 }

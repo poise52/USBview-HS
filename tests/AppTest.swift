@@ -13,6 +13,38 @@ struct AppTest {
         let appURL = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         guard let bundle = Bundle(url: appURL) else { throw InspectorError("Missing app bundle") }
         let english = AppStrings(.english, bundle: bundle)
+        let chinese = AppStrings(.chinese, bundle: bundle)
+        let russian = AppStrings(.russian, bundle: bundle)
+        let persian = AppStrings(.persian, bundle: bundle)
+        try check(InterfaceLanguage.persian.isRTL, "Persian must be RTL")
+        try check(!InterfaceLanguage.english.isRTL && !InterfaceLanguage.chinese.isRTL && !InterfaceLanguage.russian.isRTL,
+                  "Non-Persian languages must be LTR")
+        for key in ["Обзор", "Настройки", "Переподключить"] {
+            let en = english(key), zh = chinese(key), ru = russian(key), fa = persian(key)
+            try check(!en.isEmpty && !zh.isEmpty && !ru.isEmpty && !fa.isEmpty, "Empty localization for \(key)")
+            try check(en != ru && zh != ru && fa != ru && en != zh && en != fa && zh != fa,
+                      "Expected distinct translations for \(key): en=\(en) zh=\(zh) ru=\(ru) fa=\(fa)")
+        }
+        let savedLanguage = UserDefaults.standard.object(forKey: "interfaceLanguage")
+        UserDefaults.standard.removeObject(forKey: "interfaceLanguage")
+        defer {
+            if let savedLanguage {
+                UserDefaults.standard.set(savedLanguage, forKey: "interfaceLanguage")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "interfaceLanguage")
+            }
+        }
+        try check(AppStrings.preferred(bundle: bundle).language == .english, "Default preferred language must be English")
+
+        try check(Descriptors.parseBcdUSB("2.1") == 0x0210, "parseBcdUSB 2.1 failed")
+        try check(Descriptors.parseBcdUSB("3.2") == 0x0320, "parseBcdUSB 3.2 failed")
+        try check(Descriptors.parseBcdUSB("2.10") == 0x0210, "parseBcdUSB 2.10 failed")
+        try check(Descriptors.parseBcdUSB("100.00") == nil, "parseBcdUSB 100.00 must be nil")
+        try check(USBSpeed.parse("1.5 Mb/s") == .low, "USBSpeed.parse 1.5 Mb/s failed")
+        try check(USBSpeed.parse("12 Mb/s") == .full, "USBSpeed.parse 12 Mb/s failed")
+        try check(USBSpeed.parse("480 Mb/s") == .high, "USBSpeed.parse 480 Mb/s failed")
+        try check(USBSpeed.parse("5 Gb/s") == .superSpeed, "USBSpeed.parse 5 Gb/s failed")
+
         let translated = try Descriptors.decode(valid, strings: english)
         try check(translated.contains("EP 0x81 · Interrupt · packet 64 B"), "English descriptor resource missing")
         try check(english.section("Интерфейс 2") == "Interface 2", "Interface number lost in translation")
@@ -65,10 +97,27 @@ struct AppTest {
                 subtitle: "", fields: [], children: [child])])
         }
         let first = snapshot(device("10", fields: [Field(key: "vendor", section: "S", label: "Custom", value: "Acme")]))
+        try check(first.controllers[0].filtered(by: "   ") == first.controllers[0], "Whitespace-only search must return node unchanged")
         try check(first.controllers[0].filtered(by: "abcd")?.children.count == 1, "Search lost ancestry")
         try check(first.controllers[0].filtered(by: "acme")?.children.count == 1, "Key-based search failed")
         try check(first.controllers[0].filtered(by: "absent") == nil, "Search retained unrelated nodes")
         try check(first.nodes.map(\.id) == ["1", "10"], "Cached Snapshot.nodes mismatch")
+
+        let idEmptyPath = DeviceIdentity(path: "", locationID: 4, vendorProduct: "1234:ABCD", serial: "S1")
+        let idWithPath = DeviceIdentity(path: "/bus/port4/dev", locationID: 4, vendorProduct: "1234:ABCD", serial: "S1")
+        try check(!idEmptyPath.matches(idWithPath) && !idWithPath.matches(idEmptyPath),
+                  "DeviceIdentity.matches must be symmetric when one path is empty")
+
+        let deepChild = device("d1")
+        let deepHub = USBNode(id: "h1", kind: .hub, title: "Hub", subtitle: "", fields: [], children: [deepChild])
+        let deepPort = USBNode(id: "p1", kind: .port, title: "Порт 1", subtitle: "", fields: [], children: [deepHub])
+        let deepCtrl = USBNode(id: "c1", kind: .controller, title: "xHCI", subtitle: "", fields: [], children: [deepPort])
+        let revealModel = Inspector()
+        revealModel.apply(Snapshot(schema: 2, controllers: [deepCtrl]), at: Date())
+        revealModel.expanded.removeAll()
+        revealModel.selectAndReveal("d1")
+        try check(revealModel.selection == "d1" && revealModel.expanded.isSuperset(of: ["c1", "p1", "h1"]),
+                  "selectAndReveal did not expand collapsed ancestor branches")
         let model = Inspector()
         model.apply(first, at: Date())
         try check(model.events.isEmpty, "Initial snapshot reported attached devices")
@@ -167,6 +216,9 @@ struct AppTest {
         pollModel.observe(.inspector, every: 60, using: mockCapture)
         let firstCall = await iterator.next()
         try check(firstCall == 1, "Initial observe did not trigger capture")
+        pollModel.observe(.inspector, every: nil, using: mockCapture)
+        try await Task.sleep(for: .milliseconds(50))
+        try check(callCount.withLock { $0 } == 1, "Disabling auto-refresh triggered a spurious extra capture")
         pollModel.observe(.menuBar, every: 60, using: mockCapture)
         let secondCall = await iterator.next()
         try check(secondCall == 2, "New surface during active polling did not trigger immediate refresh")
@@ -238,6 +290,13 @@ struct AppTest {
             arguments: ["-c", "echo 'warn on stderr' >&2; printf '{\"schema\":2,\"controllers\":[]}'"]
         )
         try check(okWithStderr.0.schema == 2 && okWithStderr.0.nodes.isEmpty, "Stderr broke successful capture")
+
+        do {
+            _ = try Engine.capture(executableURL: sh, arguments: ["-c", "printf '{\"schema\":1,\"controllers\":[]}'"])
+            throw InspectorError("Unknown schema accepted")
+        } catch let error as InspectorError {
+            try check(error.message.contains("Неизвестная версия формата снимка"), "Unexpected schema error: \(error.message)")
+        }
 
         do {
             _ = try Engine.capture(executableURL: sh, arguments: ["-c", "echo 'boom stderr' >&2; exit 2"])

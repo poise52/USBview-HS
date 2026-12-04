@@ -46,10 +46,10 @@ bytes :: CF -> IO BS.ByteString
 bytes p = do
   size <- byteSize p
   buf <- bytePtr p
-  if size == 0 then pure BS.empty else BS.packCStringLen (castPtr buf, fromIntegral size)
+  if size <= 0 || buf == nullPtr then pure BS.empty else BS.packCStringLen (castPtr buf, fromIntegral size)
 
 string :: CF -> IO (Maybe String)
-string p = owned (utf8Data nullPtr p utf8 0) $ \d ->
+string p = owned (utf8Data nullPtr p utf8 0x3F) $ \d ->
   if d == nullPtr then pure Nothing
   else either (const Nothing) (Just . T.unpack) . TE.decodeUtf8' <$> bytes d
 
@@ -57,8 +57,9 @@ ownedString :: IO CF -> IO (Maybe String)
 ownedString acquire = owned acquire $ \p -> if p == nullPtr then pure Nothing else string p
 
 get :: CF -> String -> IO CF
-get dict key = withCString key $ \c ->
-  owned (makeKey nullPtr c utf8) $ \k -> dictGet dict k
+get dict key = BS.useAsCString (TE.encodeUtf8 (T.pack key)) $ \c ->
+  owned (makeKey nullPtr c utf8) $ \k ->
+    if k == nullPtr then pure nullPtr else dictGet dict k
 
 readValue :: CF -> IO (Maybe Value)
 readValue p
@@ -80,21 +81,23 @@ readValue p
         count <- arraySize p
         values <- forM [0 .. count-1] $ \i -> do
           item <- arrayGet p i
-          tag <- typeID item
-          if tag == s then string item else pure Nothing
-        pure (Strings <$> sequence values)
+          if item == nullPtr then pure Nothing else do
+            tag <- typeID item
+            if tag == s then string item else pure Nothing
+        pure (Just (Strings (catMaybes values)))
       else pure Nothing
 
 properties :: Word32 -> [String] -> [String] -> IO Props
 properties entry keys statKeys = alloca $ \out -> owned (do
     result <- copyProps entry out nullPtr 0
-    if result == 0 then peek out else ioError (userError ("IORegistryEntryCreateCFProperties: " ++ show result))) $ \dict -> do
-  let collect source names = fmap catMaybes $ forM names $ \name -> do
-        value <- get source name >>= readValue
-        pure (fmap ((,) name) value)
-  fields <- collect dict keys
-  stats <- if null statKeys then pure [] else do
-    sub <- get dict "port-statistics"
-    valid <- if sub == nullPtr then pure False else (==) <$> typeID sub <*> dictID
-    if valid then collect sub statKeys else pure []
-  pure (Map.fromList (fields ++ stats))
+    if result == 0 then peek out else pure nullPtr) $ \dict ->
+  if dict == nullPtr then pure Map.empty else do
+    let collect source names = fmap catMaybes $ forM names $ \name -> do
+          value <- get source name >>= readValue
+          pure (fmap ((,) name) value)
+    fields <- collect dict keys
+    stats <- if null statKeys then pure [] else do
+      sub <- get dict "port-statistics"
+      valid <- if sub == nullPtr then pure False else (==) <$> typeID sub <*> dictID
+      if valid then collect sub statKeys else pure []
+    pure (Map.fromList (fields ++ stats))

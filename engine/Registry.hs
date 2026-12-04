@@ -63,11 +63,15 @@ services target visit = entries target (withCString target $ \c -> do
     else checked "IOServiceGetMatchingServices" (matchServices 0 dict)) visit
 
 classify :: Handle -> String -> IO (Maybe Role)
-classify h c
-  | "USB" `isInfixOf` c && "Port" `isSuffixOf` c = pure (Just Port)
-  | otherwise = first [("IOUSBHostDevice", Device), ("IOUSBDevice", Device),
-                       ("IOUSBHostInterface", Interface), ("IOUSBInterface", Interface),
-                       ("IOMedia", Media), ("IONetworkInterface", Network)]
+classify h c = do
+  found <- first [("AppleUSBHostPort", Port), ("IOUSBHostPort", Port),
+                  ("IOUSBHostDevice", Device), ("IOUSBDevice", Device),
+                  ("IOUSBHostInterface", Interface), ("IOUSBInterface", Interface),
+                  ("IOMedia", Media), ("IONetworkInterface", Network)]
+  case found of
+    Just r -> pure (Just r)
+    Nothing | "USB" `isInfixOf` c && "Port" `isSuffixOf` c -> pure (Just Port)
+            | otherwise -> pure Nothing
   where
     first [] = pure Nothing
     first ((base, kind):rest) = do
@@ -104,10 +108,13 @@ networkParent h = withCString "IOService" $ \plane -> alloca $ \out ->
       else properties parent ["IOMACAddress", "IOLinkSpeed", "IOLinkStatus"] []
 
 readRegistry :: IO ([Raw], [Raw])
-readRegistry = attempt (2 :: Int)
+readRegistry = attempt (0 :: Int)
   where
-    attempt retries = scan `catch` \err ->
-      if retries == 0 then throwIO (err :: IOError) else threadDelay 50000 >> attempt (retries-1)
+    maxRetries = 5
+    attempt n = scan `catch` \err ->
+      if n < maxRetries && "IORegistry iterator invalid" `isInfixOf` show (err :: IOError)
+      then threadDelay (50000 * (n + 1)) >> attempt (n + 1)
+      else throwIO err
 
 scan :: IO ([Raw], [Raw])
 scan = withCString "IOService" $ \plane -> do
@@ -124,7 +131,8 @@ scan = withCString "IOService" $ \plane -> do
             case kind of
               Nothing -> pure children
               Just r -> do
-                label <- allocaBytes 128 $ \buf -> do
+                label <- allocaBytes 129 $ \buf -> do
+                  pokeByteOff buf 128 (0 :: Word8)
                   rc <- getName h buf
                   if rc /= 0 then pure c else T.unpack . TE.decodeUtf8With lenientDecode <$> BS.packCString buf
                 registryPath <- fromMaybe "" <$> ownedString (copyPath h plane)
@@ -133,5 +141,5 @@ scan = withCString "IOService" $ \plane -> do
                 pure [Raw ident r label c registryPath (p <> extra) children]
   controllers <- concat <$> mapM (\c -> services c (visit (Just Controller)))
     ["AppleUSBHostController", "IOUSBHostController", "IOUSBController"]
-  connectors <- services "AppleHPMInterfaceType10" (visit (Just Connector))
+  connectors <- services "IOPort" (visit (Just Connector))
   pure (controllers, connectors)

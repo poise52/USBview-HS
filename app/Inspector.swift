@@ -25,8 +25,60 @@ final class Inspector {
     enum Surface: Hashable { case inspector, menuBar, compact }
     private var visibleSurfaces = Set<Surface>()
     private var pollTask: Task<Void, Never>?
+    private var inFlightRefresh: Task<Snapshot?, Never>?
     private var interval: Int?
     private var wasPaused = false
+    private var isSleeping = false
+    private var lastCapture: (@Sendable () throws -> (Snapshot, Data))?
+    @ObservationIgnored private nonisolated(unsafe) var sleepObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private nonisolated(unsafe) var wakeObserver: (any NSObjectProtocol)?
+
+    init() {
+        let center = NSWorkspace.shared.notificationCenter
+        sleepObserver = center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleWillSleep() }
+        }
+        wakeObserver = center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleDidWake() }
+        }
+    }
+
+    deinit {
+        let center = NSWorkspace.shared.notificationCenter
+        if let sleepObserver { center.removeObserver(sleepObserver) }
+        if let wakeObserver { center.removeObserver(wakeObserver) }
+    }
+
+    private func handleWillSleep() {
+        isSleeping = true
+        pollTask?.cancel()
+        pollTask = nil
+        wasPaused = true
+    }
+
+    private func handleDidWake() {
+        isSleeping = false
+        guard !visibleSurfaces.isEmpty else { return }
+        startPolling(every: interval, using: lastCapture ?? Engine.capture, initialDelay: .seconds(1))
+    }
+
+    private func startPolling(every seconds: Int?,
+                              using capture: @escaping @Sendable () throws -> (Snapshot, Data),
+                              initialDelay: Duration? = nil) {
+        pollTask?.cancel()
+        pollTask = Task {
+            if let initialDelay {
+                do { try await Task.sleep(for: initialDelay) } catch { return }
+            }
+            repeat {
+                if reconnectingID == nil {
+                    await refresh(using: capture)
+                }
+                guard let seconds, !Task.isCancelled else { return }
+                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            } while !Task.isCancelled
+        }
+    }
 
     func observe(_ surface: Surface, every seconds: Int?,
                  using capture: @escaping @Sendable () throws -> (Snapshot, Data) = Engine.capture) {
@@ -34,14 +86,16 @@ final class Inspector {
         let inserted = visibleSurfaces.insert(surface).inserted
         guard wasIdle || inserted || interval != seconds else { return }
         interval = seconds
+        lastCapture = capture
         pollTask?.cancel()
-        pollTask = Task {
-            repeat {
-                await refresh(using: capture)
-                guard let seconds, !Task.isCancelled else { return }
-                do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            } while !Task.isCancelled
+        pollTask = nil
+        if isSleeping { return }
+        if seconds == nil && !wasIdle && !inserted { return }
+        if inserted {
+            inFlightRefresh?.cancel()
+            inFlightRefresh = nil
         }
+        startPolling(every: seconds, using: capture)
     }
 
     func stopObserving(_ surface: Surface) {
@@ -54,16 +108,43 @@ final class Inspector {
     }
 
     @discardableResult
-    func refresh(using capture: @escaping @Sendable () throws -> (Snapshot, Data) = Engine.capture) async -> Snapshot? {
-        do {
-            let (next, data) = try await Engine.read(capture)
-            apply(next, at: Date())
-            exportData = data
-            error = nil
-            return next
-        } catch {
-            if !Task.isCancelled && reconnectingID == nil { self.error = error }
+    func refresh(using capture: @escaping @Sendable () throws -> (Snapshot, Data) = Engine.capture,
+                 coalesce: Bool = true) async -> Snapshot? {
+        if coalesce, let existing = inFlightRefresh {
+            return await existing.value
+        }
+        let task = Task<Snapshot?, Never> {
+            do {
+                let (next, data) = try await Engine.read(capture)
+                apply(next, at: Date())
+                exportData = data
+                error = nil
+                return next
+            } catch {
+                if !Task.isCancelled && reconnectingID == nil { self.error = error }
+                return nil
+            }
+        }
+        inFlightRefresh = task
+        let result = await task.value
+        if inFlightRefresh == task { inFlightRefresh = nil }
+        return result
+    }
+
+    func selectAndReveal(_ id: String) {
+        selection = id
+        guard id != "overview", let controllers = snapshot?.controllers else { return }
+        func ancestors(of target: String, in nodes: [USBNode]) -> [String]? {
+            for node in nodes {
+                if node.id == target { return [] }
+                if let path = ancestors(of: target, in: node.children) {
+                    return [node.id] + path
+                }
+            }
             return nil
+        }
+        if let branchIDs = ancestors(of: id, in: controllers) {
+            expanded.formUnion(branchIDs)
         }
     }
 
@@ -89,10 +170,10 @@ final class Inspector {
             }
         }
         do {
-            try await Engine.read { try reset(entryID) }
+            try await Engine.read(on: Engine.deviceQueue) { try reset(entryID) }
             let deadline = ContinuousClock.now + timeout
             repeat {
-                if let current = await refresh(using: capture),
+                if let current = await refresh(using: capture, coalesce: false),
                    let returned = USBReconnect.replacement(for: target, in: current, excluding: previousIDs) {
                     if selection == target.id || selection == nil { selection = returned.id }
                     reconnectMessage = .returned(returned.title)
@@ -140,8 +221,10 @@ final class Inspector {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "usb-topology.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try exportData.write(to: url, options: .atomic) }
-        catch { NSAlert(error: error).runModal() }
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do { try exportData.write(to: url, options: .atomic) }
+            catch { NSAlert(error: error).runModal() }
+        }
     }
 }

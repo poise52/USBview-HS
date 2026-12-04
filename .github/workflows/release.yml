@@ -2,7 +2,7 @@ name: Release for Apple Silicon
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
   workflow_dispatch:
     inputs:
       tag:
@@ -20,9 +20,8 @@ concurrency:
 jobs:
   release:
     if: github.event_name == 'workflow_dispatch' || github.event.deleted == false
-    runs-on: xcode-27
+    runs-on: macos-15
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     defaults:
       run:

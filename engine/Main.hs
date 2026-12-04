@@ -2,7 +2,7 @@ module Main (main) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (displayException, try)
-import Data.List (isPrefixOf)
+import qualified Data.Map.Strict as Map
 import qualified Data.Text.Lazy.IO as TL
 import Data.Time (getZonedTime, defaultTimeLocale, formatTime)
 import Output
@@ -29,22 +29,26 @@ main = do
     ["--dump-tree"] -> snapshot >>= putStr . treeText
     ["--dump-json"] -> snapshot >>= TL.putStrLn . snapshotJSON
     ["--details"] -> snapshot >>= putStr . detailsText (const True)
-    ["--storage"] -> subset "Накопитель" "Накопители USB не обнаружены."
-    ["--network"] -> subset "Сеть" "Сетевые адаптеры USB не обнаружены."
+    ["--storage"] -> subset storageKeys "Накопители USB не обнаружены."
+    ["--network"] -> subset networkKeys "Сетевые адаптеры USB не обнаружены."
     ["--watch"] -> watch
     ["--help"] -> putStr usage
+    ["-h"] -> putStr usage
     _ -> die usage
   where
-    subset key empty = do
-      out <- detailsText (isPrefixOf key . section) <$> snapshot
+    storageKeys = ["bsdName", "mediaSize", "mediaContent", "writable"]
+    networkKeys = ["networkInterface", "mtu", "ethernetSpeed", "linkStatus", "macAddress"]
+    subset ks empty = do
+      out <- detailsText ((`elem` ks) . factKey) <$> snapshot
       if null out then putStrLn empty else putStr out
 
 watch :: IO ()
 watch = do
   hSetBuffering stdout LineBuffering
-  initial <- snapshot
-  putStr (treeText initial)
-  loop (deviceIndex initial)
+  first <- try snapshot
+  case first of
+    Left err -> hPutStrLn stderr (displayException (err :: IOError)) >> loop Map.empty
+    Right initial -> putStr (treeText initial) >> loop (deviceIndex initial)
   where
     loop previous = do
       threadDelay 2000000
@@ -54,6 +58,7 @@ watch = do
         Right roots -> do
           now <- formatTime defaultTimeLocale "%T" <$> getZonedTime
           let current = deviceIndex roots
-          mapM_ (\(sign,n) -> putStrLn (unwords [now, sign, safeText (title n), safeText (subtitle n), "#" ++ show (nodeID n)]))
+          mapM_ (\(sign,n) -> putStrLn (unwords (filter (not . null)
+            [now, sign, safeText (title n), safeText (subtitle n), "#" ++ show (nodeID n)])))
             (changes previous current)
           loop current

@@ -133,7 +133,8 @@ buildTree roots connectors = map bus (sortOn order roots)
       (forest (descendants r)) Nothing
     forest rs =
       let (ports, devs) = partition ((== Port) . role) (frontier rs)
-          groups = sortOn (\ps -> (portNumber (NE.head ps), minimum (fmap rid ps))) (portGroups (sortOn order ports))
+          groupPort ps = listToMaybe (mapMaybe portNumber (NE.toList ps))
+          groups = sortOn (\ps -> (groupPort ps, minimum (fmap rid ps))) (portGroups (sortOn order ports))
       in map socket groups ++ map device (sortOn order devs)
     socket ps =
       let lanes = NE.toList ps
@@ -162,11 +163,13 @@ buildTree roots connectors = map bus (sortOn order roots)
              ("configurationCount", "Всего конфигураций", show <$> num r "bNumConfigurations"), ("driver", "Драйвер", str r "UsbExclusiveOwner")]
       in Node (rid r) k deviceTitle desc (info ++ concatMap extraFacts (sortOn rid (auxiliary (descendants r))) ++ identification r)
            (forest (descendants r)) (Just identity)
-    version n =
-      let (major, minor) = n `divMod` 256
-          digits = hex 4 n
-      in if all (\c -> c >= '0' && c <= '9') digits
-         then hex 1 major ++ "." ++ hex 2 minor else "0x" ++ digits
+    version n
+      | n < 0 = show n
+      | otherwise =
+          let (major, minor) = n `divMod` 256
+              digits = hex 4 n
+          in if all (\c -> c >= '0' && c <= '9') digits
+             then hex 1 major ++ "." ++ hex 2 minor else "0x" ++ digits
 
 portFacts :: Raw -> [Fact]
 portFacts r = group (protocol r ++ " · " ++ name r)
@@ -174,7 +177,7 @@ portFacts r = group (protocol r ++ " · " ++ name r)
    ("connectCount", "Подключения", count "kPortStatConnectCount"), ("overcurrentCount", "Перегрузки по току", count "kPortStatOverCurrentCount"),
    ("enumerationFailures", "Ошибки перечисления", count "kPortStatEnumerationFailureCount"), ("addressFailures", "Ошибки адресации", count "kPortStatAddressFailureCount"),
    ("linkErrors", "Ошибки линии", linkErrors <$> num r "link-error-count"), ("remoteWakes", "Пробуждения", count "kPortStatRemoteWakeCount"),
-   ("path", "Путь", Just (path r))]
+   ("path", "Путь", if null (path r) then Nothing else Just (path r))]
   where
     amps k = (++ " mA") . show <$> num r k
     count k = show <$> num r k

@@ -16,14 +16,16 @@ struct MenuPanel: View {
         dismiss()
         if let panel, panel.isVisible {
             let id = panel.identifier?.rawValue ?? ""
-            if !id.hasPrefix("inspector") && !id.hasPrefix("compact") {
+            let cls = NSStringFromClass(type(of: panel))
+            if cls.contains("MenuBarExtra") || cls.contains("StatusBar") ||
+               (panel is NSPanel && !id.contains("Settings") && !id.hasPrefix("inspector") && !id.hasPrefix("compact")) {
                 panel.close()
             }
         }
     }
 
     private func openInspector(_ id: String) {
-        model.selection = id
+        model.selectAndReveal(id)
         closeIfMenuBar()
         NSApp.activate()
         openWindow(id: "inspector")
@@ -36,14 +38,14 @@ struct MenuPanel: View {
                 Spacer()
                 Button { Task { await model.refresh() } } label: {
                     Label(s("Обновить"), systemImage: "arrow.clockwise")
-                }.labelStyle(.iconOnly)
+                }.labelStyle(.iconOnly).help(s("Обновить"))
                 Button {
                     closeIfMenuBar()
                     NSApp.activate()
                     openSettings()
                 } label: {
                     Label(s("Настройки"), systemImage: "gearshape")
-                }.labelStyle(.iconOnly)
+                }.labelStyle(.iconOnly).help(s("Настройки"))
             }
             Divider()
             if model.reconnectingID == nil, let error = model.error {
@@ -62,10 +64,10 @@ struct MenuPanel: View {
                                 HStack(spacing: 8) {
                                     Button { openInspector(node.id) } label: {
                                         HStack(spacing: 10) {
-                                            Image(systemName: node.kind.symbol).frame(width: 20)
+                                            Image(systemName: node.kind.symbol).frame(width: 20).accessibilityHidden(true)
                                             VStack(alignment: .leading, spacing: 3) {
-                                                Text(node.title).lineLimit(1)
-                                                Text(node.subtitle).font(.caption).foregroundStyle(.secondary)
+                                                Text(node.title).lineLimit(1).help(node.title)
+                                                Text(node.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                             }
                                             Spacer()
                                         }.contentShape(Rectangle())
@@ -88,6 +90,38 @@ struct MenuPanel: View {
             } else if model.error == nil {
                 ProgressView(s("Чтение IORegistry…")).controlSize(.small)
             }
+            if let pending = target {
+                let disks = pending.storageBSDNames
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(s.format("Переподключить «%@»?", pending.title))
+                        .font(.callout.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(disks.isEmpty
+                         ? s("macOS кратко отключит это USB-устройство и попробует подключить его заново.")
+                         : s.format("Сначала извлеките тома этого накопителя (%@) в Finder. Сброс прерывает операции с диском.",
+                                    disks.joined(separator: ", ")))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Spacer()
+                        Button(s("Отмена")) { target = nil }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        Button(s("Переподключить"), role: .destructive) {
+                            let node = pending
+                            target = nil
+                            Task { await model.reconnect(node) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .controlSize(.small)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            }
             if let message = model.reconnectMessage {
                 HStack(alignment: .top, spacing: 8) {
                     if model.reconnectingID != nil { ProgressView().controlSize(.small) }
@@ -107,7 +141,6 @@ struct MenuPanel: View {
         .padding(16)
         .frame(width: 340)
         .navigationTitle(s("Мини-окно USB"))
-        .modifier(ConfirmReconnect(target: $target, model: model))
     }
 }
 

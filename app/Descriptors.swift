@@ -59,11 +59,12 @@ enum Descriptors {
         }
         let parts = trimmed.split(separator: ".", maxSplits: 1)
         guard parts.count == 2,
-              let major = UInt16(parts[0], radix: 16),
-              let minor = UInt16(parts[1], radix: 16),
+              let major = UInt16(parts[0], radix: 16), major <= 0xFF,
+              var minor = UInt16(parts[1], radix: 16),
               parts[1].count <= 2 else {
             return nil
         }
+        if parts[1].count == 1 { minor <<= 4 }
         return (major << 8) | minor
     }
 
@@ -76,9 +77,15 @@ enum Descriptors {
     }
 
     static func read(_ entry: UInt64, speed: USBSpeed? = nil, bcdUSB: UInt16? = nil, strings: AppStrings = .russian) throws -> String {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(entry))
+        guard let match = IORegistryEntryIDMatching(entry) else {
+            throw InspectorError("Устройство отключено.")
+        }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, match)
         guard service != 0 else { throw InspectorError("Устройство отключено.") }
         defer { IOObjectRelease(service) }
+        guard IOObjectConformsTo(service, "IOUSBHostDevice") != 0 else {
+            throw InspectorError("Выбранная запись не является USB-устройством.")
+        }
         let resolvedSpeed = speed
             ?? registryNumber(service, key: "UsbLinkSpeed").flatMap(USBSpeed.fromLinkSpeed)
             ?? registryNumber(service, key: "USBSpeed").flatMap(USBSpeed.fromUSBSpeedCode)
@@ -89,10 +96,13 @@ enum Descriptors {
         var score: Int32 = 0
         let status = IOCreatePlugInInterfaceForService(service, uuid("9DC7B780-9EC0-11D4-A54F-000A27052861"),
             uuid("C244E858-109C-11D4-91D4-0050E4C6426F"), &plugin, &score)
-        guard status == kIOReturnSuccess, let plugin, let table = plugin.pointee else {
+        guard status == kIOReturnSuccess, let plugin else {
             throw failure("IOCreatePlugInInterfaceForService", status)
         }
-        defer { _ = table.pointee.Release(plugin) }
+        defer { _ = IODestroyPlugInInterface(plugin) }
+        guard let table = plugin.pointee else {
+            throw InspectorError("Пустой интерфейс IOUSBLib.")
+        }
         var raw: UnsafeMutableRawPointer?
         let result = table.pointee.QueryInterface(plugin,
             CFUUIDGetUUIDBytes(uuid("5C8187D0-9EF3-11D4-8B45-000A27052861")), &raw)
@@ -114,9 +124,9 @@ enum Descriptors {
                 continue
             }
             let length = Int(UInt16(littleEndian: descriptor.pointee.wTotalLength))
-            let buffer = UnsafeRawBufferPointer(start: descriptor, count: length)
+            let bytes: [UInt8] = length >= 9 ? Array(UnsafeRawBufferPointer(start: descriptor, count: length)) : []
             do {
-                sections.append(try decode(Array(buffer), speed: resolvedSpeed, bcdUSB: resolvedBcdUSB, strings: strings))
+                sections.append(try decode(bytes, speed: resolvedSpeed, bcdUSB: resolvedBcdUSB, strings: strings))
             } catch {
                 sections.append(strings.format("Индекс %u · ", index) + strings.error(error))
             }
@@ -188,7 +198,8 @@ enum Descriptors {
                 let rawPacket = Int(record[4]) + Int(record[5]) * 256
                 let packet = rawPacket & 0x7ff
                 let additional = (rawPacket >> 11) & 0x3
-                let packetText = (additional == 1 || additional == 2) ? "\(additional + 1)×\(packet) B" : "\(packet) B"
+                let allowsHighBandwidth = (speed == .high || speed == nil) && (transferCode == 1 || transferCode == 3)
+                let packetText = (allowsHighBandwidth && (additional == 1 || additional == 2)) ? "\(additional + 1)×\(packet) B" : "\(packet) B"
                 let suffix = pollingSummary(transferCode: transferCode, bInterval: record[6], speed: speed) ?? ""
                 lines.append(String(format: "    EP 0x%02X", record[2])
                     + strings.format(" · %@ · пакет %@ · bInterval %u", transfer, packetText, record[6])

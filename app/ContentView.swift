@@ -19,7 +19,11 @@ struct ContentView: View {
         self.model = model
     }
 
-    private func visibleRows() -> [TreeLine] {
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func visibleRows(for query: String) -> [TreeLine] {
         func flatten(_ nodes: [USBNode], level: Int) -> [TreeLine] {
             nodes.flatMap { node in
                 [TreeLine(node: node, level: level)] +
@@ -30,7 +34,8 @@ struct ContentView: View {
     }
 
     var body: some View {
-        let rows = visibleRows()
+        let trimmed = trimmedQuery
+        let rows = visibleRows(for: trimmed)
         NavigationSplitView {
             List(selection: $model.selection) {
                 Label(s("Обзор"), systemImage: "square.grid.2x2").tag("overview")
@@ -42,23 +47,24 @@ struct ContentView: View {
                                 Button {
                                     if !model.expanded.insert(node.id).inserted { model.expanded.remove(node.id) }
                                 } label: {
-                                    Image(systemName: model.expanded.contains(node.id) || !query.isEmpty ? "chevron.down" : "chevron.right")
+                                    Image(systemName: model.expanded.contains(node.id) || !trimmed.isEmpty ? "chevron.down" : "chevron.right")
                                         .font(.caption2.bold()).frame(width: 14, height: 24)
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(!query.isEmpty)
+                                .disabled(!trimmed.isEmpty)
                                 .accessibilityLabel(s.format("Развернуть или свернуть %@", s.title(node)))
                             } else {
                                 Color.clear.frame(width: 14, height: 1)
                             }
                             Image(systemName: node.kind.symbol).frame(width: 17)
                                 .foregroundStyle(node.kind.isDevice ? Color.accentColor : .secondary)
+                                .accessibilityHidden(true)
                             Text(s.title(node)).lineLimit(1).help(s.title(node))
                         }
                         .padding(.leading, CGFloat(item.level) * 9)
                         .tag(node.id)
                     }
-                    if rows.isEmpty && !query.isEmpty { Text(s("Совпадений нет")).foregroundStyle(.secondary) }
+                    if rows.isEmpty && !trimmed.isEmpty { Text(s("Совпадений нет")).foregroundStyle(.secondary) }
                 }
             }
             .listStyle(.sidebar)
@@ -99,8 +105,9 @@ struct ContentView: View {
                 }
                 if model.reconnectingID == nil, let error = model.error {
                     Label(s.error(error), systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.orange).textSelection(.enabled)
+                        .font(.callout).foregroundStyle(.red).textSelection(.enabled)
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.red.opacity(0.08))
                 }
                 if let snapshot = model.snapshot {
                     if let node = snapshot.nodes.first(where: { $0.id == model.selection }) {
@@ -110,7 +117,7 @@ struct ContentView: View {
                         ProgressView(s("Устройство переподключается…"))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        Overview(snapshot: snapshot, select: { model.selection = $0 })
+                        Overview(snapshot: snapshot, select: { model.selectAndReveal($0) })
                     }
                 } else if model.error == nil {
                     ProgressView(s("Чтение IORegistry…")).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,15 +125,7 @@ struct ContentView: View {
                     ContentUnavailableView(s("Снимок USB недоступен"), systemImage: "cable.connector.slash")
                 }
                 Divider()
-                HStack {
-                    Image(systemName: preferences.live ? "arrow.triangle.2.circlepath" : "pause.circle")
-                    Text(preferences.live ? s.format("Автообновление · %d с", preferences.seconds) : s("Автообновление выключено"))
-                    Spacer()
-                    if let updated = model.updated {
-                        Text(s.format("Снимок %@", updated.formatted(date: .omitted, time: .standard))).monospacedDigit()
-                    }
-                }
-                .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 7)
+                StatusBar(model: model)
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -145,6 +144,26 @@ struct ContentView: View {
         .sheet(isPresented: $journal) { EventLog(events: model.events) }
         .modifier(ConfirmReconnect(target: $requestedReconnect, model: model))
         .frame(minWidth: 760, minHeight: 460)
+    }
+}
+
+private struct StatusBar: View {
+    let model: Inspector
+    @Environment(\.appStrings) private var s
+    private var preferences = InspectorPreferences()
+
+    var body: some View {
+        HStack {
+            Image(systemName: preferences.live ? "arrow.triangle.2.circlepath" : "pause.circle")
+                .accessibilityHidden(true)
+            Text(preferences.live ? s.format("Автообновление · %d с", preferences.seconds) : s("Автообновление выключено"))
+            Spacer()
+            if let updated = model.updated {
+                let style = Date.FormatStyle(date: .omitted, time: .standard, locale: Locale(identifier: s.language.rawValue))
+                Text(s.format("Снимок %@", updated.formatted(style))).monospacedDigit()
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 7)
     }
 }
 
@@ -173,7 +192,7 @@ private struct Overview: View {
                 ForEach(devices) { node in
                     Button { select(node.id) } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: node.kind.symbol).foregroundStyle(.tint).frame(width: 26)
+                            Image(systemName: node.kind.symbol).foregroundStyle(.tint).frame(width: 26).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 8) {
                                     Text(node.title).font(.body.weight(.medium))
@@ -189,7 +208,7 @@ private struct Overview: View {
                                 Text(node.subtitle).font(.caption.monospaced()).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.right").foregroundStyle(.tertiary).accessibilityHidden(true)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
@@ -202,6 +221,7 @@ private struct Overview: View {
             Text(count, format: .number).font(.title.bold()).monospacedDigit()
             Text(s(caption)).font(.caption).foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
