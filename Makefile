@@ -19,11 +19,12 @@ CABAL_FLAGS := --with-compiler="$(GHC)" -O2 --disable-executable-dynamic
 APP := build/USBviewHS.app
 ENGINE := $(APP)/Contents/Helpers/usbview-hs
 UI := $(APP)/Contents/MacOS/USBviewHS
-STRINGS := $(APP)/Contents/Resources/en.lproj/Localizable.strings
+LPROJ_SRC := $(wildcard app/*.lproj/Localizable.strings)
+STRINGS := $(patsubst app/%,$(APP)/Contents/Resources/%,$(LPROJ_SRC))
 HS := $(wildcard engine/*.hs)
 SWIFT := $(wildcard app/*.swift)
 
-.PHONY: build run tree dump watch descriptors test
+.PHONY: build run tree dump watch descriptors test clean
 build: $(APP)/Contents/_CodeSignature/CodeResources
 
 $(ENGINE): $(HS) usbview-hs.cabal Makefile
@@ -40,7 +41,7 @@ $(APP)/Contents/Info.plist: app/Info.plist
 	@mkdir -p $(@D)
 	cp $< $@
 
-$(STRINGS): app/en.lproj/Localizable.strings
+$(APP)/Contents/Resources/%.lproj/Localizable.strings: app/%.lproj/Localizable.strings
 	@mkdir -p $(@D)
 	cp $< $@
 
@@ -66,3 +67,6 @@ test: build build/test-app
 	"$(CABAL)" test $(CABAL_FLAGS) test:topology --test-show-details=direct
 	build/test-app "$(UI)"
 	codesign --verify --deep --strict $(APP)
+
+clean:
+	rm -rf build

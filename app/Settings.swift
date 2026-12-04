@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct InspectorPreferences: DynamicProperty {
-    @AppStorage("interfaceLanguage") var language: InterfaceLanguage = .russian
+    @AppStorage("interfaceLanguage") var language: InterfaceLanguage = .english
     @AppStorage("autoRefresh") var live = true
     @AppStorage("refreshInterval") var interval = 2
     @AppStorage("showMenuBarItem") var showsMenu = true
@@ -11,16 +11,17 @@ struct InspectorPreferences: DynamicProperty {
 }
 
 extension EnvironmentValues {
-    @Entry var appStrings = AppStrings.russian
+    @Entry var appStrings = AppStrings.english
 }
 
 struct InterfaceLocale: ViewModifier {
-    private var preferences = InspectorPreferences()
+    @AppStorage("interfaceLanguage") private var language: InterfaceLanguage = .english
 
     func body(content: Content) -> some View {
         content
-            .environment(\.locale, Locale(identifier: preferences.language.rawValue))
-            .environment(\.appStrings, AppStrings(preferences.language))
+            .environment(\.locale, Locale(identifier: language.rawValue))
+            .environment(\.layoutDirection, language.isRTL ? .rightToLeft : .leftToRight)
+            .environment(\.appStrings, AppStrings.cached(language))
     }
 }
 
@@ -51,8 +52,9 @@ struct InspectorSettings: View {
         Form {
             Section {
                 Picker(s("Язык интерфейса"), selection: preferences.$language) {
-                    Text(verbatim: "Русский").tag(InterfaceLanguage.russian)
-                    Text(verbatim: "English").tag(InterfaceLanguage.english)
+                    ForEach(InterfaceLanguage.allCases, id: \.self) { lang in
+                        Text(verbatim: lang.displayName).tag(lang)
+                    }
                 }
                 Toggle(s("Показывать USB в строке меню"), isOn: preferences.$showsMenu)
             }

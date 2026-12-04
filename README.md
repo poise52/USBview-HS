@@ -4,7 +4,7 @@
 
 USBview HS is a USB inspector for macOS. It shows how devices connect through ports and hubs and lets you reconnect a device from the USB tree.
 
-The app pairs a SwiftUI window with a Haskell command-line tool. Both read the same USB topology from the macOS I/O Registry. The interface opens in Russian. Choose **English** in **Настройки → Язык интерфейса** to switch immediately.
+The app pairs a SwiftUI window with a Haskell command-line tool. Both read the same USB topology from the macOS I/O Registry. The interface opens in English by default. Choose **English**, **简体中文**, **Русский**, or **فارسی** in **Settings → Interface language** to switch immediately.
 
 ![USBview HS overview](assets/overview.png)
 
@@ -32,7 +32,7 @@ This builds and opens `build/USBviewHS.app`. The bundle includes the Haskell exe
 
 Click the USB connector in the macOS menu bar to see connected devices. Click a device name to open its details, or use the reconnect button beside it. Resetting a device requires confirmation. For a panel that stays above other windows, choose **USB mini window** at the bottom of the sidebar. It opens in the upper-left corner and can be moved.
 
-Open **Settings** from the bottom of the sidebar, from the gear in the compact panel, or with **⌘,** while USBview HS is active. You can switch languages, hide the menu bar icon, and set auto-refresh to 1, 2, 5, or 10 seconds. These preferences carry over to the next launch.
+Open **Settings** from the bottom of the sidebar, from the gear in the compact panel, or with **⌘,** while USBview HS is active. You can switch languages (English, 简体中文, Русский, فارسی), hide the menu bar icon, and set auto-refresh to 1, 2, 5, or 10 seconds. These preferences carry over to the next launch.
 
 <img src="assets/mini-window.png" alt="USBview HS mini window" width="380">
 
@@ -51,7 +51,7 @@ Select the device in the sidebar or overview, click **Reconnect…**, and confir
 | Device | Vendor and product IDs, serial number, negotiated speed, active configuration, interfaces, and drivers. **Configuration descriptors…** reads configuration descriptors on demand, including alternate settings and endpoints. |
 | Ethernet adapter or drive | BSD interface name, MAC address, MTU, and link state for adapters. Media and partition names, sizes, and write capability for drives. Available fields depend on the driver. |
 
-Search by name, manufacturer, or `VID:PID`. Press **⌘R** to take a new snapshot, or enable **Auto-refresh** to take snapshots periodically (every two seconds by default). The log keeps the last 200 attach and detach events observed between snapshots. A device attached and removed within one interval may go unrecorded.
+Search by name, manufacturer, `VID:PID`, serial number, BSD name, or network interface. Press **⌘R** to take a new snapshot, or enable **Auto-refresh** to take snapshots periodically (every two seconds by default). The log keeps the last 200 attach and detach events observed between snapshots. A device attached and removed within one interval may go unrecorded.
 
 ## Use from the terminal
 
@@ -66,6 +66,7 @@ To inspect one category, run the executable inside the built app. Each command w
 
 ```sh
 app=./build/USBviewHS.app/Contents/MacOS/USBviewHS
+"$app" --help
 "$app" --network
 "$app" --storage
 "$app" --details

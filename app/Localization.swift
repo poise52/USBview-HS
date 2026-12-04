@@ -1,8 +1,21 @@
 import Foundation
 
-enum InterfaceLanguage: String, CaseIterable {
-    case russian = "ru"
+enum InterfaceLanguage: String, CaseIterable, Sendable {
     case english = "en"
+    case chinese = "zh-Hans"
+    case russian = "ru"
+    case persian = "fa"
+
+    var displayName: String {
+        switch self {
+        case .english: "English"
+        case .chinese: "简体中文"
+        case .russian: "Русский"
+        case .persian: "فارسی"
+        }
+    }
+
+    var isRTL: Bool { self == .persian }
 }
 
 struct AppStrings: Sendable {
@@ -14,7 +27,25 @@ struct AppStrings: Sendable {
         translations = bundle.url(forResource: language.rawValue, withExtension: "lproj").flatMap(Bundle.init(url:))
     }
 
+    static let english = AppStrings(.english)
+    static let chinese = AppStrings(.chinese)
     static let russian = AppStrings(.russian)
+    static let persian = AppStrings(.persian)
+
+    static func cached(_ language: InterfaceLanguage) -> AppStrings {
+        switch language {
+        case .english: english
+        case .chinese: chinese
+        case .russian: russian
+        case .persian: persian
+        }
+    }
+
+    static func preferred(bundle: Bundle = .main) -> AppStrings {
+        let language = UserDefaults.standard.string(forKey: "interfaceLanguage")
+            .flatMap(InterfaceLanguage.init(rawValue:)) ?? .english
+        return bundle == .main ? cached(language) : AppStrings(language, bundle: bundle)
+    }
 
     func callAsFunction(_ key: String) -> String {
         translations?.localizedString(forKey: key, value: key, table: nil) ?? key

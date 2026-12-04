@@ -4,6 +4,7 @@
 "%d с" = "%d s";
 "0xFFFF (предельное значение)" = "0xFFFF (counter limit)";
 "BSD-имя" = "BSD name";
+"USB-устройства не обнаружены." = "No USB devices found.";
 "USB-устройство" = "USB device";
 "USB-хаб" = "USB hub";
 "USB-хабы нельзя переподключить." = "USB hubs cannot be reconnected.";
