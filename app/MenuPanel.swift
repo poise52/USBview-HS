@@ -10,6 +10,11 @@ struct MenuPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var target: USBNode?
 
+    init(model: Inspector, surface: Inspector.Surface) {
+        self.model = model
+        self.surface = surface
+    }
+
     private func closeIfMenuBar() {
         guard surface == .menuBar else { return }
         let panel = NSApp.keyWindow
@@ -90,7 +95,8 @@ struct MenuPanel: View {
             } else if model.error == nil {
                 ProgressView(s("Чтение IORegistry…")).controlSize(.small)
             }
-            if let pending = target {
+            if let pending = target, model.reconnectingID == nil,
+               model.snapshot?.nodes.contains(where: { $0.id == pending.id }) == true {
                 let disks = pending.storageBSDNames
                 VStack(alignment: .leading, spacing: 8) {
                     Text(s.format("Переподключить «%@»?", pending.title))
@@ -141,6 +147,9 @@ struct MenuPanel: View {
         .padding(16)
         .frame(width: 340)
         .navigationTitle(s("Мини-окно USB"))
+        .onChange(of: model.reconnectingID) { _, id in
+            if id != nil { target = nil }
+        }
     }
 }
 

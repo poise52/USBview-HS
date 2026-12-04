@@ -2,7 +2,6 @@ module Main (main) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (displayException, try)
-import qualified Data.Map.Strict as Map
 import qualified Data.Text.Lazy.IO as TL
 import Data.Time (getZonedTime, defaultTimeLocale, formatTime)
 import Output
@@ -47,18 +46,20 @@ watch = do
   hSetBuffering stdout LineBuffering
   first <- try snapshot
   case first of
-    Left err -> hPutStrLn stderr (displayException (err :: IOError)) >> loop Map.empty
-    Right initial -> putStr (treeText initial) >> loop (deviceIndex initial)
+    Left err -> hPutStrLn stderr (displayException (err :: IOError)) >> loop Nothing
+    Right initial -> putStr (treeText initial) >> loop (Just (deviceIndex initial))
   where
     loop previous = do
       threadDelay 2000000
       result <- try snapshot
       case result of
         Left err -> hPutStrLn stderr (displayException (err :: IOError)) >> loop previous
-        Right roots -> do
-          now <- formatTime defaultTimeLocale "%T" <$> getZonedTime
-          let current = deviceIndex roots
-          mapM_ (\(sign,n) -> putStrLn (unwords (filter (not . null)
-            [now, sign, safeText (title n), safeText (subtitle n), "#" ++ show (nodeID n)])))
-            (changes previous current)
-          loop current
+        Right roots -> case previous of
+          Nothing -> putStr (treeText roots) >> loop (Just (deviceIndex roots))
+          Just old -> do
+            now <- formatTime defaultTimeLocale "%T" <$> getZonedTime
+            let current = deviceIndex roots
+            mapM_ (\(sign,n) -> putStrLn (unwords (filter (not . null)
+              [now, sign, safeText (title n), safeText (subtitle n), "#" ++ show (nodeID n)])))
+              (changes old current)
+            loop (Just current)

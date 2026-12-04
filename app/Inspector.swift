@@ -53,6 +53,8 @@ final class Inspector {
         isSleeping = true
         pollTask?.cancel()
         pollTask = nil
+        inFlightRefresh?.cancel()
+        inFlightRefresh = nil
         wasPaused = true
     }
 
@@ -103,6 +105,8 @@ final class Inspector {
         if visibleSurfaces.isEmpty {
             pollTask?.cancel()
             pollTask = nil
+            inFlightRefresh?.cancel()
+            inFlightRefresh = nil
             wasPaused = true
         }
     }
@@ -110,12 +114,26 @@ final class Inspector {
     @discardableResult
     func refresh(using capture: @escaping @Sendable () throws -> (Snapshot, Data) = Engine.capture,
                  coalesce: Bool = true) async -> Snapshot? {
-        if coalesce, let existing = inFlightRefresh {
+        if !coalesce {
+            do {
+                let (next, data) = try await Engine.read(capture)
+                guard !Task.isCancelled else { return nil }
+                apply(next, at: Date())
+                exportData = data
+                error = nil
+                return next
+            } catch {
+                if !Task.isCancelled && reconnectingID == nil { self.error = error }
+                return nil
+            }
+        }
+        if let existing = inFlightRefresh {
             return await existing.value
         }
         let task = Task<Snapshot?, Never> {
             do {
                 let (next, data) = try await Engine.read(capture)
+                guard !Task.isCancelled else { return nil }
                 apply(next, at: Date())
                 exportData = data
                 error = nil

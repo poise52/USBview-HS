@@ -7,10 +7,10 @@ enum USBSpeed: Sendable, Equatable {
 
     static func parse(_ text: String) -> USBSpeed? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.hasSuffix(" Gb/s") {
+        if trimmed.hasSuffix(" Gb/s"), let gbps = Double(trimmed.dropLast(5)), gbps.isFinite, gbps > 0 {
             return .superSpeed
         }
-        if trimmed.hasSuffix(" Mb/s"), let mbps = Double(trimmed.dropLast(5)) {
+        if trimmed.hasSuffix(" Mb/s"), let mbps = Double(trimmed.dropLast(5)), mbps.isFinite, mbps > 0 {
             if mbps < 2 { return .low }
             if mbps < 100 { return .full }
             if mbps < 1000 { return .high }

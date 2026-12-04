@@ -152,6 +152,10 @@ private struct StatusBar: View {
     @Environment(\.appStrings) private var s
     private var preferences = InspectorPreferences()
 
+    init(model: Inspector) {
+        self.model = model
+    }
+
     var body: some View {
         HStack {
             Image(systemName: preferences.live ? "arrow.triangle.2.circlepath" : "pause.circle")
@@ -311,7 +315,9 @@ private struct DescriptorSheet: View {
                 let strings = s
                 let speed = node.usbSpeed
                 let bcdUSB = node.bcdUSB
-                output = try await Engine.read { try Descriptors.read(id, speed: speed, bcdUSB: bcdUSB, strings: strings) }
+                output = try await Engine.read(on: Engine.deviceQueue) {
+                    try Descriptors.read(id, speed: speed, bcdUSB: bcdUSB, strings: strings)
+                }
             } catch { if !Task.isCancelled { output = s.error(error) } }
         }
     }

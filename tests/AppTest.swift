@@ -44,6 +44,9 @@ struct AppTest {
         try check(USBSpeed.parse("12 Mb/s") == .full, "USBSpeed.parse 12 Mb/s failed")
         try check(USBSpeed.parse("480 Mb/s") == .high, "USBSpeed.parse 480 Mb/s failed")
         try check(USBSpeed.parse("5 Gb/s") == .superSpeed, "USBSpeed.parse 5 Gb/s failed")
+        try check(USBSpeed.parse("0 Mb/s") == nil && USBSpeed.parse("-1 Mb/s") == nil &&
+                  USBSpeed.parse("0 Gb/s") == nil && USBSpeed.parse("bad Gb/s") == nil,
+                  "USBSpeed.parse accepted invalid or zero speed")
 
         let translated = try Descriptors.decode(valid, strings: english)
         try check(translated.contains("EP 0x81 · Interrupt · packet 64 B"), "English descriptor resource missing")
@@ -250,6 +253,27 @@ struct AppTest {
         pauseModel.apply(snapshot(device("73")), at: Date())
         try check(pauseModel.events.count == 4, "Subsequent snapshot after pause should resume recording events")
         pauseContinuation.finish()
+
+        let cancelModel = Inspector()
+        cancelModel.apply(snapshot(device("74")), at: Date())
+        let cancelSnap75 = snapshot(device("75"))
+        let cancelSnap76 = snapshot(device("76"))
+        let (enteredStream, enteredCont) = AsyncStream<Void>.makeStream()
+        var enteredIter = enteredStream.makeAsyncIterator()
+        let gate = DispatchSemaphore(value: 0)
+        let slowCapture: @Sendable () throws -> (Snapshot, Data) = {
+            enteredCont.yield(())
+            gate.wait()
+            return (cancelSnap75, Data())
+        }
+        cancelModel.observe(.inspector, every: nil, using: slowCapture)
+        _ = await enteredIter.next()
+        cancelModel.stopObserving(.inspector)
+        gate.signal()
+        enteredCont.finish()
+        _ = await cancelModel.refresh(using: { (cancelSnap76, Data()) })
+        try check(cancelModel.events.isEmpty && cancelModel.snapshot?.nodes.contains(where: { $0.id == "76" }) == true,
+                  "Cancelled in-flight refresh emitted events or failed to preserve wasPaused")
 
         let hub2 = USBNode(id: "81", kind: .hub, title: "USB2.1 Hub", subtitle: "05E3:0610 · 480 Mb/s",
                            fields: [Field(key: "vidPid", section: "Устройство", label: "VID:PID", value: "05E3:0610"),

@@ -17,6 +17,8 @@ extension EnvironmentValues {
 struct InterfaceLocale: ViewModifier {
     @AppStorage("interfaceLanguage") private var language: InterfaceLanguage = .english
 
+    init() {}
+
     func body(content: Content) -> some View {
         content
             .environment(\.locale, Locale(identifier: language.rawValue))
@@ -47,6 +49,8 @@ struct ObserveUSB: ViewModifier {
 struct InspectorSettings: View {
     @Environment(\.appStrings) private var s
     private var preferences = InspectorPreferences()
+
+    init() {}
 
     var body: some View {
         Form {
