@@ -43,6 +43,7 @@ jobs:
         with:
           ghc-version: '9.10.3'
           cabal-version: '3.16.1.0'
+          cabal-update: false
 
       - name: Build and test the release bundle
         run: |
@@ -56,7 +57,7 @@ jobs:
         working-directory: build
         run: |
           for binary in USBviewHS.app/Contents/{MacOS/USBviewHS,Helpers/usbview-hs}; do
-            lipo -verify_arch arm64 "$binary"
+            lipo "$binary" -verify_arch arm64
           done
           archive="USBviewHS-${RELEASE_TAG#v}-macos-arm64.zip"
           ditto -c -k --norsrc --keepParent USBviewHS.app "$archive"
@@ -69,7 +70,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="$RELEASE_TAG"
-          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
+          if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
             if [[ "$draft" == false ]]; then
               echo "Release $tag is already published."
               exit 0

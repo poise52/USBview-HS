@@ -26,12 +26,17 @@ jobs:
         with:
           ghc-version: '9.10.3'
           cabal-version: '3.16.1.0'
+          cabal-update: false
 
       - run: make test
 
       - name: Archive the tested app
         working-directory: build
-        run: ditto -c -k --norsrc --keepParent USBviewHS.app USBviewHS-macos-arm64.zip
+        run: |
+          for binary in USBviewHS.app/Contents/{MacOS/USBviewHS,Helpers/usbview-hs}; do
+            lipo "$binary" -verify_arch arm64
+          done
+          ditto -c -k --norsrc --keepParent USBviewHS.app USBviewHS-macos-arm64.zip
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
