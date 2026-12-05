@@ -30,11 +30,14 @@ This builds and opens `build/USBviewHS.app`. The bundle includes the Haskell exe
 
 ## Menu bar and settings
 
-Click the USB connector in the macOS menu bar to see connected devices. Click a device name to open its details, or use the reconnect button beside it. Resetting a device requires confirmation. For a panel that stays above other windows, choose **USB mini window** at the bottom of the sidebar. It opens in the upper-left corner and can be moved.
+Click the USB connector in the macOS menu bar to see connected devices, and use the reconnect button beside a device to reset it (confirmation is required). Use **Open USB inspector** at the bottom of the panel to open the main window. For a panel that stays above other windows, choose **USB mini window** at the bottom of the sidebar (or from the toolbar in simple mode). It opens in the upper-left corner and can be moved.
 
-Open **Settings** from the bottom of the sidebar, from the gear in the compact panel, or with **⌘,** while USBview HS is active. You can switch languages (English, 简体中文, Русский, فارسی), hide the menu bar icon, and set auto-refresh to 1, 2, 5, or 10 seconds. These preferences carry over to the next launch.
+Open **Settings** from the bottom of the sidebar (or from the toolbar in simple mode), from the gear in the compact panel, or with **⌘,** while USBview HS is active. You can switch languages (English, 简体中文, Русский, فارسی), hide the menu bar icon, enable **Simple mode** (single column without the topology tree) or **Hide unused ports** (omit empty ports and controllers from the tree) under **Display**, and set auto-refresh to 1, 2, 5, or 10 seconds. These preferences carry over to the next launch.
 
-<img src="assets/mini-window.png" alt="USBview HS mini window" width="380">
+<p>
+  <img src="assets/mini-window.png" alt="USBview HS mini window" width="360">
+  <img src="assets/settings.png" alt="USBview HS settings" width="360">
+</p>
 
 ## Reconnect a device
 

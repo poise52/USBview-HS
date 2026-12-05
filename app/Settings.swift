@@ -5,6 +5,8 @@ struct InspectorPreferences: DynamicProperty {
     @AppStorage("autoRefresh") var live = true
     @AppStorage("refreshInterval") var interval = 2
     @AppStorage("showMenuBarItem") var showsMenu = true
+    @AppStorage("simpleMode") var simpleMode = false
+    @AppStorage("hideUnusedPorts") var hideUnusedPorts = false
 
     static let intervals = [1, 2, 5, 10]
     var seconds: Int { Self.intervals.contains(interval) ? interval : 2 }
@@ -61,6 +63,16 @@ struct InspectorSettings: View {
                     }
                 }
                 Toggle(s("Показывать USB в строке меню"), isOn: preferences.$showsMenu)
+            }
+            Section(s("Отображение")) {
+                Toggle(isOn: preferences.$simpleMode) {
+                    Text(s("Простой режим"))
+                    Text(s("Одна колонка без дерева топологии"))
+                }
+                Toggle(isOn: preferences.$hideUnusedPorts) {
+                    Text(s("Скрывать неиспользуемые порты"))
+                    Text(s("Убирать пустые порты и контроллеры из дерева"))
+                }
             }
             Section(s("Обновление снимка")) {
                 Toggle(s("Автообновление"), isOn: preferences.$live)

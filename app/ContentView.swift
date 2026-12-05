@@ -30,106 +30,145 @@ struct ContentView: View {
                 (model.expanded.contains(node.id) || !query.isEmpty ? flatten(node.children, level: level + 1) : [])
             }
         }
-        return flatten(model.snapshot?.controllers.compactMap { $0.filtered(by: query, strings: s) } ?? [], level: 0)
+        let controllers = model.snapshot?.controllers ?? []
+        let pruned = preferences.hideUnusedPorts ? controllers.compactMap { $0.pruningUnusedPorts() } : controllers
+        return flatten(pruned.compactMap { $0.filtered(by: query, strings: s) }, level: 0)
+    }
+
+    @ViewBuilder
+    private func sidebarPane(rows: [TreeLine], trimmed: String) -> some View {
+        List(selection: $model.selection) {
+            Label(s("Обзор"), systemImage: "square.grid.2x2").tag("overview")
+            Section(s("Топология USB")) {
+                ForEach(rows) { item in
+                    let node = item.node
+                    HStack(spacing: 6) {
+                        if !node.children.isEmpty {
+                            Button {
+                                if !model.expanded.insert(node.id).inserted { model.expanded.remove(node.id) }
+                            } label: {
+                                Image(systemName: model.expanded.contains(node.id) || !trimmed.isEmpty ? "chevron.down" : "chevron.right")
+                                    .font(.caption2.bold()).frame(width: 14, height: 24)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!trimmed.isEmpty)
+                            .accessibilityLabel(s.format("Развернуть или свернуть %@", s.title(node)))
+                        } else {
+                            Color.clear.frame(width: 14, height: 1)
+                        }
+                        Image(systemName: node.kind.symbol).frame(width: 17)
+                            .foregroundStyle(node.kind.isDevice ? Color.accentColor : .secondary)
+                            .accessibilityHidden(true)
+                        Text(s.title(node)).lineLimit(1).help(s.title(node))
+                    }
+                    .padding(.leading, CGFloat(item.level) * 9)
+                    .tag(node.id)
+                }
+                if rows.isEmpty {
+                    if !trimmed.isEmpty {
+                        Text(s("Совпадений нет")).foregroundStyle(.secondary)
+                    } else if preferences.hideUnusedPorts && model.snapshot != nil {
+                        Text(s("Нет подключённых устройств")).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .contentMargins(.top, 10, for: .scrollContent)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                Button { openWindow(id: "compact") } label: {
+                    Label(s("Мини-окно USB"), systemImage: "macwindow")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                SettingsLink {
+                    Label(s("Настройки"), systemImage: "gearshape")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }.background(.bar)
+        }
+        .searchable(text: $query, placement: .sidebar, prompt: Text(s("Название, VID:PID, производитель")))
+        .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 470)
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        VStack(spacing: 0) {
+            if let message = model.reconnectMessage {
+                HStack {
+                    if model.reconnectingID != nil { ProgressView().controlSize(.small) }
+                    Text(message.text(s)).textSelection(.enabled)
+                    Spacer()
+                    if model.reconnectingID == nil {
+                        Button { model.reconnectMessage = nil } label: {
+                            Label(s("Закрыть сообщение"), systemImage: "xmark")
+                        }.buttonStyle(.borderless).labelStyle(.iconOnly)
+                    }
+                }
+                .font(.callout).padding(10)
+                Divider()
+            }
+            if model.reconnectingID == nil, let error = model.error {
+                Label(s.error(error), systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.red.opacity(0.08))
+            }
+            if let snapshot = model.snapshot {
+                if let node = snapshot.nodes.first(where: { $0.id == model.selection }) {
+                    NodeDetails(node: node, canReconnect: model.reconnectingID == nil,
+                                reconnect: { requestedReconnect = $0 }).id(node.id)
+                } else if let reconnectingID = model.reconnectingID, model.selection == reconnectingID {
+                    ProgressView(s("Устройство переподключается…"))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Overview(snapshot: snapshot,
+                             query: preferences.simpleMode ? trimmedQuery : "",
+                             select: { model.selectAndReveal($0) })
+                }
+            } else if model.error == nil {
+                ProgressView(s("Чтение IORegistry…")).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ContentUnavailableView(s("Снимок USB недоступен"), systemImage: "cable.connector.slash")
+            }
+            Divider()
+            StatusBar(model: model)
+        }
     }
 
     var body: some View {
         let trimmed = trimmedQuery
-        let rows = visibleRows(for: trimmed)
-        NavigationSplitView {
-            List(selection: $model.selection) {
-                Label(s("Обзор"), systemImage: "square.grid.2x2").tag("overview")
-                Section(s("Топология USB")) {
-                    ForEach(rows) { item in
-                        let node = item.node
-                        HStack(spacing: 6) {
-                            if !node.children.isEmpty {
-                                Button {
-                                    if !model.expanded.insert(node.id).inserted { model.expanded.remove(node.id) }
-                                } label: {
-                                    Image(systemName: model.expanded.contains(node.id) || !trimmed.isEmpty ? "chevron.down" : "chevron.right")
-                                        .font(.caption2.bold()).frame(width: 14, height: 24)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(!trimmed.isEmpty)
-                                .accessibilityLabel(s.format("Развернуть или свернуть %@", s.title(node)))
-                            } else {
-                                Color.clear.frame(width: 14, height: 1)
-                            }
-                            Image(systemName: node.kind.symbol).frame(width: 17)
-                                .foregroundStyle(node.kind.isDevice ? Color.accentColor : .secondary)
-                                .accessibilityHidden(true)
-                            Text(s.title(node)).lineLimit(1).help(s.title(node))
-                        }
-                        .padding(.leading, CGFloat(item.level) * 9)
-                        .tag(node.id)
-                    }
-                    if rows.isEmpty && !trimmed.isEmpty { Text(s("Совпадений нет")).foregroundStyle(.secondary) }
+        Group {
+            if preferences.simpleMode {
+                detailPane
+                    .searchable(text: $query, prompt: Text(s("Название, VID:PID, производитель")))
+                    .frame(minWidth: 520, minHeight: 460)
+            } else {
+                let rows = visibleRows(for: trimmed)
+                NavigationSplitView {
+                    sidebarPane(rows: rows, trimmed: trimmed)
+                } detail: {
+                    detailPane
                 }
-            }
-            .listStyle(.sidebar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    Divider()
-                    Button { openWindow(id: "compact") } label: {
-                        Label(s("Мини-окно USB"), systemImage: "macwindow")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.vertical, 8)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    SettingsLink {
-                        Label(s("Настройки"), systemImage: "gearshape")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                }.background(.bar)
-            }
-            .searchable(text: $query, placement: .sidebar, prompt: Text(s("Название, VID:PID, производитель")))
-            .navigationSplitViewColumnWidth(min: 220, ideal: 300, max: 470)
-        } detail: {
-            VStack(spacing: 0) {
-                if let message = model.reconnectMessage {
-                    HStack {
-                        if model.reconnectingID != nil { ProgressView().controlSize(.small) }
-                        Text(message.text(s)).textSelection(.enabled)
-                        Spacer()
-                        if model.reconnectingID == nil {
-                            Button { model.reconnectMessage = nil } label: {
-                                Label(s("Закрыть сообщение"), systemImage: "xmark")
-                            }.buttonStyle(.borderless).labelStyle(.iconOnly)
-                        }
-                    }
-                    .font(.callout).padding(10)
-                    Divider()
-                }
-                if model.reconnectingID == nil, let error = model.error {
-                    Label(s.error(error), systemImage: "exclamationmark.triangle")
-                        .font(.callout).foregroundStyle(.red).textSelection(.enabled)
-                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.red.opacity(0.08))
-                }
-                if let snapshot = model.snapshot {
-                    if let node = snapshot.nodes.first(where: { $0.id == model.selection }) {
-                        NodeDetails(node: node, canReconnect: model.reconnectingID == nil,
-                                    reconnect: { requestedReconnect = $0 }).id(node.id)
-                    } else if let reconnectingID = model.reconnectingID, model.selection == reconnectingID {
-                        ProgressView(s("Устройство переподключается…"))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        Overview(snapshot: snapshot, select: { model.selectAndReveal($0) })
-                    }
-                } else if model.error == nil {
-                    ProgressView(s("Чтение IORegistry…")).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ContentUnavailableView(s("Снимок USB недоступен"), systemImage: "cable.connector.slash")
-                }
-                Divider()
-                StatusBar(model: model)
+                .navigationSplitViewStyle(.balanced)
+                .frame(minWidth: 760, minHeight: 460)
             }
         }
-        .navigationSplitViewStyle(.balanced)
         .toolbar {
+            if preferences.simpleMode && model.selection != "overview" {
+                ToolbarItem(placement: .navigation) {
+                    Button { model.selection = "overview" } label: {
+                        Label(s("Обзор"), systemImage: "chevron.backward")
+                    }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help(s("Вернуться к обзору"))
+                }
+            }
             ToolbarItemGroup {
                 Button { Task { await model.refresh() } } label: { Label(s("Обновить"), systemImage: "arrow.clockwise") }
                     .keyboardShortcut("r").help(s("Обновить снимок (⌘R)"))
@@ -139,11 +178,21 @@ struct ContentView: View {
                     .help(s("Журнал подключений"))
                 Button { model.save() } label: { Label(s("Сохранить JSON"), systemImage: "square.and.arrow.down") }
                     .disabled(model.snapshot == nil).help(s("Сохранить снимок в JSON"))
+                if preferences.simpleMode {
+                    Button { openWindow(id: "compact") } label: { Label(s("Мини-окно USB"), systemImage: "macwindow") }
+                        .help(s("Мини-окно USB"))
+                    SettingsLink { Label(s("Настройки"), systemImage: "gearshape") }
+                        .help(s("Настройки"))
+                }
+            }
+        }
+        .onChange(of: query) { _, _ in
+            if preferences.simpleMode && !trimmedQuery.isEmpty && model.selection != "overview" {
+                model.selection = "overview"
             }
         }
         .sheet(isPresented: $journal) { EventLog(events: model.events) }
         .modifier(ConfirmReconnect(target: $requestedReconnect, model: model))
-        .frame(minWidth: 760, minHeight: 460)
     }
 }
 
@@ -174,10 +223,12 @@ private struct StatusBar: View {
 private struct Overview: View {
     @Environment(\.appStrings) private var s
     let snapshot: Snapshot
+    let query: String
     let select: (String) -> Void
 
     var body: some View {
         let devices = snapshot.nodes.filter { $0.kind.isDevice }
+        let displayedDevices = query.isEmpty ? devices : devices.filter { $0.matches(query: query, strings: s) }
         let hubs = snapshot.hubSummary()
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -192,8 +243,10 @@ private struct Overview: View {
                 Text(s("Подключённые устройства")).font(.headline)
                 if devices.isEmpty {
                     Text(s("В снимке нет подключённых USB-устройств.")).foregroundStyle(.secondary)
+                } else if displayedDevices.isEmpty {
+                    Text(s("Совпадений нет")).foregroundStyle(.secondary)
                 }
-                ForEach(devices) { node in
+                ForEach(displayedDevices) { node in
                     Button { select(node.id) } label: {
                         HStack(spacing: 12) {
                             Image(systemName: node.kind.symbol).foregroundStyle(.tint).frame(width: 26).accessibilityHidden(true)

@@ -29,8 +29,8 @@ struct MenuPanel: View {
         }
     }
 
-    private func openInspector(_ id: String) {
-        model.selectAndReveal(id)
+    private func openInspector() {
+        model.selectAndReveal("overview")
         closeIfMenuBar()
         NSApp.activate()
         openWindow(id: "inspector")
@@ -67,18 +67,18 @@ struct MenuPanel: View {
                             ForEach(devices) { node in
                                 let blockedReason = node.reconnectBlockedReason(s)
                                 HStack(spacing: 8) {
-                                    Button { openInspector(node.id) } label: {
-                                        HStack(spacing: 10) {
-                                            Image(systemName: node.kind.symbol).frame(width: 20).accessibilityHidden(true)
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(node.title).lineLimit(1).help(node.title)
-                                                Text(node.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                            }
-                                            Spacer()
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(.plain)
+                                    HStack(spacing: 10) {
+                                        Image(systemName: node.kind.symbol).frame(width: 20).accessibilityHidden(true)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(node.title).lineLimit(1).help(node.title)
+                                            Text(node.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                        Spacer()
+                                    }
                                     Button { target = node } label: {
                                         Label(s.format("Переподключить %@", node.title), systemImage: "arrow.triangle.2.circlepath")
+                                            .frame(width: 28, height: 28)
+                                            .contentShape(Rectangle())
                                     }
                                     .labelStyle(.iconOnly)
                                     .help(blockedReason ?? s("Переподключить…"))
@@ -141,7 +141,7 @@ struct MenuPanel: View {
                 }
             }
             Divider()
-            Button(s("Открыть USB-инспектор")) { openInspector("overview") }
+            Button(s("Открыть USB-инспектор")) { openInspector() }
         }
         .buttonStyle(.borderless)
         .padding(16)

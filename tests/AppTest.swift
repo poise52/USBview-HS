@@ -19,22 +19,40 @@ struct AppTest {
         try check(InterfaceLanguage.persian.isRTL, "Persian must be RTL")
         try check(!InterfaceLanguage.english.isRTL && !InterfaceLanguage.chinese.isRTL && !InterfaceLanguage.russian.isRTL,
                   "Non-Persian languages must be LTR")
-        for key in ["Обзор", "Настройки", "Переподключить"] {
+        for key in ["Обзор", "Настройки", "Переподключить", "Отображение", "Простой режим", "Скрывать неиспользуемые порты"] {
             let en = english(key), zh = chinese(key), ru = russian(key), fa = persian(key)
             try check(!en.isEmpty && !zh.isEmpty && !ru.isEmpty && !fa.isEmpty, "Empty localization for \(key)")
             try check(en != ru && zh != ru && fa != ru && en != zh && en != fa && zh != fa,
                       "Expected distinct translations for \(key): en=\(en) zh=\(zh) ru=\(ru) fa=\(fa)")
         }
         let savedLanguage = UserDefaults.standard.object(forKey: "interfaceLanguage")
+        let savedSimpleMode = UserDefaults.standard.object(forKey: "simpleMode")
+        let savedHideUnusedPorts = UserDefaults.standard.object(forKey: "hideUnusedPorts")
         UserDefaults.standard.removeObject(forKey: "interfaceLanguage")
+        UserDefaults.standard.removeObject(forKey: "simpleMode")
+        UserDefaults.standard.removeObject(forKey: "hideUnusedPorts")
         defer {
             if let savedLanguage {
                 UserDefaults.standard.set(savedLanguage, forKey: "interfaceLanguage")
             } else {
                 UserDefaults.standard.removeObject(forKey: "interfaceLanguage")
             }
+            if let savedSimpleMode {
+                UserDefaults.standard.set(savedSimpleMode, forKey: "simpleMode")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "simpleMode")
+            }
+            if let savedHideUnusedPorts {
+                UserDefaults.standard.set(savedHideUnusedPorts, forKey: "hideUnusedPorts")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "hideUnusedPorts")
+            }
         }
         try check(AppStrings.preferred(bundle: bundle).language == .english, "Default preferred language must be English")
+        try check((UserDefaults.standard.object(forKey: "simpleMode") as? Bool ?? false) == false,
+                  "simpleMode must default to false")
+        try check((UserDefaults.standard.object(forKey: "hideUnusedPorts") as? Bool ?? false) == false,
+                  "hideUnusedPorts must default to false")
 
         try check(Descriptors.parseBcdUSB("2.1") == 0x0210, "parseBcdUSB 2.1 failed")
         try check(Descriptors.parseBcdUSB("3.2") == 0x0320, "parseBcdUSB 3.2 failed")
@@ -104,6 +122,9 @@ struct AppTest {
         try check(first.controllers[0].filtered(by: "abcd")?.children.count == 1, "Search lost ancestry")
         try check(first.controllers[0].filtered(by: "acme")?.children.count == 1, "Key-based search failed")
         try check(first.controllers[0].filtered(by: "absent") == nil, "Search retained unrelated nodes")
+        try check(first.controllers[0].children[0].matches(query: "  ") == true, "matches must accept whitespace query")
+        try check(first.controllers[0].children[0].matches(query: "acme") == true, "matches failed for field value")
+        try check(first.controllers[0].children[0].matches(query: "absent") == false, "matches accepted unrelated query")
         try check(first.nodes.map(\.id) == ["1", "10"], "Cached Snapshot.nodes mismatch")
 
         let idEmptyPath = DeviceIdentity(path: "", locationID: 4, vendorProduct: "1234:ABCD", serial: "S1")
@@ -300,6 +321,34 @@ struct AppTest {
         let summary = hubSnapshot.hubSummary()
         try check(summary.physicalCount == 2 && summary.pairedIDs == Set(["81", "82"]),
                   "USB3 hub pairing summary mismatch: \(summary)")
+
+        let emptyPort = USBNode(id: "p-empty", kind: .port, title: "Порт 1", subtitle: "", fields: [], children: [])
+        let emptyController = USBNode(id: "c-empty", kind: .controller, title: "AppleT8132USBXHCI",
+                                      subtitle: "", fields: [], children: [emptyPort])
+        try check(emptyController.pruningUnusedPorts() == nil, "Empty controller must be pruned")
+
+        let hubChildDevice = device("d-hub")
+        let occupiedHubPort = USBNode(id: "hp-used", kind: .port, title: "Порт 2", subtitle: "", fields: [], children: [hubChildDevice])
+        let emptyHubPort = USBNode(id: "hp-empty", kind: .port, title: "Порт 1", subtitle: "", fields: [], children: [])
+        let usb2HubWithDevices = USBNode(id: "h-usb2", kind: .hub, title: "USB2.1 Hub", subtitle: "",
+                                         fields: [], children: [emptyHubPort, occupiedHubPort])
+        let emptyUsb3HubPort = USBNode(id: "h3p-empty", kind: .port, title: "Порт 1", subtitle: "", fields: [], children: [])
+        let emptyUsb3Hub = USBNode(id: "h-usb3", kind: .hub, title: "USB3.1 Hub", subtitle: "",
+                                   fields: [], children: [emptyUsb3HubPort])
+        let rootPortUsed = USBNode(id: "rp-used", kind: .port, title: "Порт 3", subtitle: "",
+                                   fields: [], children: [usb2HubWithDevices, emptyUsb3Hub])
+        let usedController = USBNode(id: "c-used", kind: .controller, title: "AppleT8132USBXHCI",
+                                     subtitle: "", fields: [], children: [emptyPort, rootPortUsed])
+        let prunedTree = usedController.pruningUnusedPorts()
+        try check(prunedTree?.children.map(\.id) == ["rp-used"], "Unused root port was not pruned")
+        let prunedHubs = prunedTree?.children.first?.children ?? []
+        try check(prunedHubs.map(\.id) == ["h-usb2", "h-usb3"], "Connected hubs must remain after pruning")
+        try check(prunedHubs[0].children.map(\.id) == ["hp-used"], "Empty hub port was not pruned")
+        try check(prunedHubs[1].children.isEmpty, "Empty standalone hub port must be pruned while keeping hub")
+        let searchedAfterPrune = prunedTree?.filtered(by: "USB3.1")
+        try check(searchedAfterPrune?.children.first?.children.map(\.id) == ["h-usb3"] &&
+                  searchedAfterPrune?.children.first?.children.first?.children.isEmpty == true,
+                  "Filtering after pruning must not resurrect empty ports")
 
         do {
             try USBReconnect.reset(entryID: 0)

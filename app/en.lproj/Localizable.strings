@@ -25,6 +25,7 @@
 "В снимке нет подключённых USB-устройств." = "No USB devices in this snapshot.";
 "Версия USB" = "USB version";
 "Версия устройства" = "Device version";
+"Вернуться к обзору" = "Back to overview";
 "Всего конфигураций" = "Configurations";
 "Выбранная запись не является USB-устройством." = "The selected entry is not a USB device.";
 "Выделенные транспорты" = "Provisioned transports";
@@ -70,10 +71,12 @@
 "Обновить снимок (⌘R)" = "Refresh snapshot (⌘R)";
 "Обновить" = "Refresh";
 "Обновление снимка" = "Snapshot updates";
+"Одна колонка без дерева топологии" = "Single column without the topology tree";
 "Отключено" = "Detached";
 "Отключён" = "Disconnected";
 "Открыть USB-инспектор" = "Open USB inspector";
 "Отмена" = "Cancel";
+"Отображение" = "Display";
 "Ошибка чтения IORegistry." = "Failed to read IORegistry.";
 "Ошибки адресации" = "Address failures";
 "Ошибки линии" = "Link errors";
@@ -100,6 +103,7 @@
 "Порты" = "Ports";
 "Пробуждения" = "Remote wakes";
 "Производитель" = "Manufacturer";
+"Простой режим" = "Simple mode";
 "Протокол" = "Protocol";
 "Пустой интерфейс IOUSBLib." = "IOUSBLib returned an empty interface.";
 "Путь" = "Path";
@@ -111,6 +115,7 @@
 "Сеть · %@" = "Network · %@";
 "Скорость Ethernet" = "Ethernet speed";
 "Скорость USB" = "USB speed";
+"Скрывать неиспользуемые порты" = "Hide unused ports";
 "Сначала извлеките тома этого накопителя (%@) в Finder. Сброс прерывает операции с диском." = "Eject this drive’s volumes (%@) in Finder first. A reset interrupts disk operations.";
 "Снимок %@" = "Snapshot %@";
 "Снимок USB недоступен" = "USB snapshot unavailable";
@@ -120,6 +125,7 @@
 "Сохранить снимок в JSON" = "Save snapshot as JSON";
 "Тип" = "Type";
 "Топология USB" = "USB topology";
+"Убирать пустые порты и контроллеры из дерева" = "Omit empty ports and controllers from the tree";
 "Устройство занято другим клиентом." = "Another client is using the device.";
 "Устройство занято драйвером %@." = "The device is owned by driver %@.";
 "Устройство отключено." = "The device is disconnected.";

@@ -37,6 +37,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
@@ -70,13 +72,52 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="$RELEASE_TAG"
+          notes_file=""
+          if [[ -f "../docs/releases/${tag}.md" ]]; then
+            notes_file="release-notes.md"
+            cp "../docs/releases/${tag}.md" "$notes_file"
+            prev_tag=$(git -C .. tag --merged "$tag" --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -Fxv "$tag" | head -n 1 || true)
+            if [[ -n "$prev_tag" ]]; then
+              shortstat=$(git -C .. diff --shortstat "${prev_tag}..${tag}")
+              files_changed=$(printf '%s\n' "$shortstat" | grep -oE '[0-9]+ files? changed' | awk '{print $1}' || true)
+              additions=$(printf '%s\n' "$shortstat" | grep -oE '[0-9]+ insertions?\(\+\)' | awk '{print $1}' || true)
+              deletions=$(printf '%s\n' "$shortstat" | grep -oE '[0-9]+ deletions?\(-\)' | awk '{print $1}' || true)
+              files_changed=${files_changed:-0}
+              additions=${additions:-0}
+              deletions=${deletions:-0}
+              commits=$(git -C .. rev-list --count "${prev_tag}..${tag}")
+              contributors=$(git -C .. shortlog -sn "${prev_tag}..${tag}" | wc -l | tr -d ' ')
+              prev_ts=$(git -C .. log -1 --format=%ct "$prev_tag")
+              cur_ts=$(git -C .. log -1 --format=%ct "$tag")
+              days=$(( (cur_ts - prev_ts) / 86400 ))
+              if (( days < 0 )); then days=0; fi
+              {
+                echo ""
+                echo "---"
+                echo ""
+                echo "📊 Release Statistics"
+                echo ""
+                echo '```text'
+                echo "Files changed: ${files_changed} | Additions: ${additions} | Deletions: ${deletions} | Days since last release: ${days}"
+                echo "Contributors: ${contributors} | Commits: ${commits}"
+                echo '```'
+              } >> "$notes_file"
+            fi
+          fi
           if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
             if [[ "$draft" == false ]]; then
               echo "Release $tag is already published."
               exit 0
             fi
+            if [[ -n "$notes_file" ]]; then
+              gh release edit "$tag" --notes-file "$notes_file"
+            fi
           else
-            gh release create "$tag" --verify-tag --draft --generate-notes --title "USBview HS ${tag#v}"
+            if [[ -n "$notes_file" ]]; then
+              gh release create "$tag" --verify-tag --draft --notes-file "$notes_file" --title "USBview HS ${tag#v}"
+            else
+              gh release create "$tag" --verify-tag --draft --generate-notes --title "USBview HS ${tag#v}"
+            fi
           fi
           archive="USBviewHS-${tag#v}-macos-arm64.zip"
           gh release upload "$tag" "$archive" "$archive.sha256" --clobber

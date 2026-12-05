@@ -97,16 +97,32 @@ struct USBNode: Identifiable, Codable, Equatable, Sendable {
         usbSpeed == .superSpeed || (bcdUSB.map { $0 >= 0x0300 } ?? false)
     }
 
-    func filtered(by query: String, strings: AppStrings = .russian) -> USBNode? {
+    func matches(query: String, strings: AppStrings = .russian) -> Bool {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || [strings.title(self), subtitle, id].contains(where: { $0.localizedCaseInsensitiveContains(trimmed) }) {
-            return self
+            return true
         }
-        if fields.contains(where: { ["vendor", "serial", "bsdName", "networkInterface"].contains($0.key)
-                && $0.value.localizedCaseInsensitiveContains(trimmed) }) { return self }
+        return fields.contains(where: { ["vendor", "serial", "bsdName", "networkInterface"].contains($0.key)
+                && $0.value.localizedCaseInsensitiveContains(trimmed) })
+    }
+
+    func filtered(by query: String, strings: AppStrings = .russian) -> USBNode? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if matches(query: trimmed, strings: strings) { return self }
         var copy = self
         copy.children = children.compactMap { $0.filtered(by: trimmed, strings: strings) }
         return copy.children.isEmpty ? nil : copy
+    }
+
+    func pruningUnusedPorts() -> USBNode? {
+        var copy = self
+        copy.children = children.compactMap { $0.pruningUnusedPorts() }
+        switch kind {
+        case .controller, .port:
+            return copy.children.isEmpty ? nil : copy
+        case .hub, .device:
+            return copy
+        }
     }
 }
 
