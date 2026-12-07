@@ -89,6 +89,68 @@ app=./build/USBviewHS.app/Contents/MacOS/USBviewHS
 
 <div dir="rtl">
 
+## استفاده با عامل هوش مصنوعی (MCP)
+
+برنامه USBview HS شامل یک سرور محلی stdio بر پایه [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) است تا عامل‌های هوش مصنوعی (Claude Code، Codex، Cursor، Claude Desktop) بتوانند توپولوژی USB شما را مستقیماً بررسی کنند.
+
+دسترسی عامل‌های هوشمند **به‌طور پیش‌فرض خاموش است**. برای فعال‌سازی به **تنظیمات → دسترسی عامل‌های هوشمند (MCP)** بروید و گزینه **اجازه دسترسی MCP** را روشن کنید. بازنشانی و اتصال مجدد دستگاه از طریق MCP توسط یک گزینه جداگانه (**اجازه اتصال مجدد دستگاه‌ها**) کنترل می‌شود که آن هم به‌طور پیش‌فرض خاموش است.
+
+| ابزار | توضیح |
+| --- | --- |
+| `get_usb_topology` | برگرداندن تصویر لحظه‌ای فعلی توپولوژی USB (کنترلرها، هاب‌ها، پورت‌ها و دستگاه‌های متصل) |
+| `find_usb_devices` | جستجوی دستگاه‌های USB متصل بر اساس نام، سازنده، `VID:PID`، شماره سریال، نام BSD یا رابط |
+| `get_device_descriptors` | خواندن توصیف‌گرهای پیکربندی، تنظیمات جایگزین و نقاط پایانی یک دستگاه |
+| `reconnect_usb_device` | بازنشانی و اتصال مجدد یک دستگاه USB (نیازمند فعال بودن گزینه **اجازه اتصال مجدد دستگاه‌ها**) |
+
+پس از فعال‌سازی، می‌توانید دستورات آماده یا پرامپت راه‌اندازی را مستقیماً از **تنظیمات → دسترسی عامل‌های هوشمند (MCP)** کپی کنید، یا کلاینت خود را به‌صورت دستی پیکربندی نمایید:
+
+**Claude Code:**
+
+</div>
+
+```sh
+claude mcp add --scope user usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+<div dir="rtl">
+
+**Codex:**
+
+</div>
+
+```sh
+codex mcp add usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+<div dir="rtl">
+
+**Cursor / Claude Desktop (کلاینت عمومی stdio MCP):**
+
+</div>
+
+```json
+{
+  "mcpServers": {
+    "usbview-hs": {
+      "command": "/Applications/USBviewHS.app/Contents/MacOS/USBviewHS",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+<div dir="rtl">
+
+برای بررسی وضعیت فعلی دسترسی عامل هوشمند و مجوز اتصال مجدد از طریق ترمینال:
+
+</div>
+
+```sh
+/Applications/USBviewHS.app/Contents/MacOS/USBviewHS agent status
+```
+
+<div dir="rtl">
+
 ## توسعه
 
 فایل [مانیفست Cabal](../usbview-hs.cabal) ابزار خط فرمان Haskell، وابستگی‌ها و تست‌های توپولوژی را تعریف می‌کند. [کد Haskell](../engine/) از IOKit می‌خواند و درخت را می‌سازد و [کد Swift](../app/) تصاویر لحظه‌ای را نمایش می‌دهد، توصیف‌گرها را از طریق IOUSBLib می‌خواند و دستگاه‌ها را با `IOUSBHostDevice.reset()` دوباره متصل می‌کند.

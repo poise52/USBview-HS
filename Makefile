@@ -32,11 +32,15 @@ $(ENGINE): $(HS) usbview-hs.cabal Makefile
 	@mkdir -p $(@D)
 	"$(CABAL)" build $(CABAL_FLAGS) exe:usbview-hs
 	install -m 755 "$$("$(CABAL)" list-bin $(CABAL_FLAGS) exe:usbview-hs)" "$@"
-	codesign --force --sign - $@
+	codesign --remove-signature "$@" 2>/dev/null || true
+	strip "$@"
+	codesign --force --sign - "$@"
 
 $(UI): $(SWIFT) Makefile
 	@mkdir -p $(@D)
-	$(SWIFTC) $(SWIFT_FLAGS) -O $(SWIFT) -o $@
+	$(SWIFTC) $(SWIFT_FLAGS) -Osize -Xlinker -dead_strip $(SWIFT) -o $@
+	codesign --remove-signature "$@" 2>/dev/null || true
+	strip "$@"
 
 $(APP)/Contents/Info.plist: app/Info.plist
 	@mkdir -p $(@D)
@@ -64,7 +68,7 @@ tree dump watch descriptors:
 	@$(MAKE) --no-print-directory build >&2
 	@$(UI) $(if $(filter tree,$@),--dump-tree,$(if $(filter dump,$@),--dump-json,--$@))
 
-build/test-app: app/Localization.swift app/Snapshot.swift app/Descriptors.swift app/Reconnect.swift app/Inspector.swift tests/AppTest.swift Makefile
+build/test-app: app/Localization.swift app/Snapshot.swift app/Descriptors.swift app/Reconnect.swift app/Inspector.swift $(wildcard app/MCPServer.swift) tests/AppTest.swift Makefile
 	@mkdir -p build
 	$(SWIFTC) $(SWIFT_FLAGS) $(filter %.swift,$^) -o $@
 

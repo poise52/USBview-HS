@@ -75,6 +75,52 @@ app=./build/USBviewHS.app/Contents/MacOS/USBviewHS
 "$app" --details
 ```
 
+## Работа с ИИ-агентом (MCP)
+
+USBview HS включает локальный stdio-сервер [Model Context Protocol (MCP)](https://modelcontextprotocol.io/), позволяющий ИИ-агентам (Claude Code, Codex, Cursor, Claude Desktop) напрямую инспектировать топологию USB.
+
+Доступ агентов **выключен по умолчанию**. Включите его в **Настройки → Доступ агентов (MCP)** (переключатель **Разрешить доступ по MCP**). Сброс и переподключение устройств через MCP регулируется отдельным переключателем (**Разрешить переподключение устройств**), который также выключен по умолчанию.
+
+| Инструмент | Описание |
+| --- | --- |
+| `get_usb_topology` | Возвращает текущий снимок топологии USB (контроллеры, хабы, порты и подключённые устройства) |
+| `find_usb_devices` | Ищет подключённые USB-устройства по названию, производителю, `VID:PID`, серийному номеру, BSD-имени или интерфейсу |
+| `get_device_descriptors` | Читает дескрипторы конфигураций, альтернативные настройки и конечные точки устройства |
+| `reconnect_usb_device` | Сбрасывает и переподключает USB-устройство (требуется включённый переключатель **Разрешить переподключение устройств**) |
+
+После включения готовые команды (и промпт для настройки) можно скопировать прямо в **Настройки → Доступ агентов (MCP)** или настроить клиент вручную:
+
+**Claude Code:**
+
+```sh
+claude mcp add --scope user usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+**Codex:**
+
+```sh
+codex mcp add usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+**Cursor / Claude Desktop (любой stdio MCP-клиент):**
+
+```json
+{
+  "mcpServers": {
+    "usbview-hs": {
+      "command": "/Applications/USBviewHS.app/Contents/MacOS/USBviewHS",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Проверить текущее состояние доступа агентов и разрешения на переподключение из терминала:
+
+```sh
+/Applications/USBviewHS.app/Contents/MacOS/USBviewHS agent status
+```
+
 ## Разработка
 
 В [манифесте Cabal](../usbview-hs.cabal) описаны консольная утилита, её зависимости и тесты топологии. [Код на Haskell](../engine/) читает реестр через IOKit и строит дерево. [Код на Swift](../app/) показывает снимки, читает дескрипторы через IOUSBLib и переподключает устройства вызовом `IOUSBHostDevice.reset()`.

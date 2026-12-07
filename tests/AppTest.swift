@@ -396,6 +396,280 @@ struct AppTest {
         try check(task.terminationStatus == 0, "Packaged engine failed")
         let real = try JSONDecoder().decode(Snapshot.self, from: bytes)
         try check(real.schema == 2 && Set(real.nodes.map(\.id)).count == real.nodes.count, "Invalid live snapshot")
-        print("OK · descriptor bounds, search, selection, events, packaged CLI (\(real.controllers.count) controllers)")
+
+        try testMCP(english: english, executable: executable)
+        print("OK · descriptor bounds, search, selection, events, MCP, packaged CLI (\(real.controllers.count) controllers)")
+    }
+
+    static func testMCP(english: AppStrings, executable: URL) throws {
+        let savedAccess = UserDefaults.standard.object(forKey: MCPServer.agentAccessKey)
+        let savedReconnect = UserDefaults.standard.object(forKey: MCPServer.agentAllowReconnectKey)
+        UserDefaults.standard.removeObject(forKey: MCPServer.agentAccessKey)
+        UserDefaults.standard.removeObject(forKey: MCPServer.agentAllowReconnectKey)
+        defer {
+            if let savedAccess {
+                UserDefaults.standard.set(savedAccess, forKey: MCPServer.agentAccessKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: MCPServer.agentAccessKey)
+            }
+            if let savedReconnect {
+                UserDefaults.standard.set(savedReconnect, forKey: MCPServer.agentAllowReconnectKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: MCPServer.agentAllowReconnectKey)
+            }
+        }
+
+        let suiteName = "local.usbviewhs.mcptest.\(UUID().uuidString)"
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
+            throw InspectorError("Failed to create isolated UserDefaults suite")
+        }
+        defer { testDefaults.removePersistentDomain(forName: suiteName) }
+
+        let ssd = USBNode(
+            id: "101",
+            kind: .device,
+            title: "Portable SSD",
+            subtitle: "1234:5678 · 5 Gb/s",
+            fields: [
+                Field(key: "vendor", section: "Устройство", label: "Производитель", value: "Acme Storage"),
+                Field(key: "usbSpeed", section: "Устройство", label: "Скорость USB", value: "5 Gb/s"),
+                Field(key: "usbVersion", section: "Устройство", label: "Версия USB", value: "3.20"),
+                Field(key: "bsdName", section: "Накопитель · disk4", label: "BSD-имя", value: "disk4"),
+            ],
+            children: []
+        )
+        let owned = USBNode(
+            id: "102",
+            kind: .device,
+            title: "Exclusive Dongle",
+            subtitle: "AAAA:BBBB · 480 Mb/s",
+            fields: [
+                Field(key: "driver", section: "Устройство", label: "Драйвер", value: "CustomKernelDriver"),
+            ],
+            children: []
+        )
+        let hub = USBNode(
+            id: "103",
+            kind: .hub,
+            title: "USB2.1 Hub",
+            subtitle: "05E3:0610 · 480 Mb/s",
+            fields: [
+                Field(key: "vidPid", section: "Устройство", label: "VID:PID", value: "05E3:0610"),
+                Field(key: "usbSpeed", section: "Устройство", label: "Скорость USB", value: "480 Mb/s"),
+                Field(key: "usbVersion", section: "Устройство", label: "Версия USB", value: "2.10"),
+            ],
+            children: []
+        )
+        let usedPort = USBNode(id: "201", kind: .port, title: "Порт 1", subtitle: "", fields: [], children: [ssd, owned, hub])
+        let emptyPort = USBNode(id: "202", kind: .port, title: "Порт 2", subtitle: "", fields: [], children: [])
+        let activeController = USBNode(id: "301", kind: .controller, title: "xHCI-1", subtitle: "", fields: [], children: [usedPort, emptyPort])
+        let idleController = USBNode(id: "302", kind: .controller, title: "xHCI-2", subtitle: "", fields: [], children: [
+            USBNode(id: "203", kind: .port, title: "Порт 1", subtitle: "", fields: [], children: []),
+        ])
+        let mockSnapshot = Snapshot(schema: 2, controllers: [activeController, idleController])
+
+        let resetCalls = OSAllocatedUnfairLock(initialState: [UInt64]())
+        let descriptorCalls = OSAllocatedUnfairLock(initialState: [(UInt64, USBSpeed?, UInt16?)]())
+
+        let server = MCPServer(
+            defaults: testDefaults,
+            strings: english,
+            serverVersion: "1.3.0-test",
+            capture: { (mockSnapshot, Data()) },
+            readDescriptors: { id, speed, bcdUSB, _ in
+                descriptorCalls.withLock { $0.append((id, speed, bcdUSB)) }
+                return "Configuration 1 · 1 interfaces\n  EP 0x81 · Bulk · packet 1024 B"
+            },
+            reset: { id in
+                resetCalls.withLock { $0.append(id) }
+            }
+        )
+
+        func send(_ request: [String: Any]) throws -> [String: Any]? {
+            let data = try JSONSerialization.data(withJSONObject: request, options: [])
+            guard let responseData = server.handleLine(String(decoding: data, as: UTF8.self)) else { return nil }
+            return try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
+        }
+
+        // Empty lines and notifications produce no response
+        try check(server.handleLine("   \t ") == nil, "MCP must ignore whitespace lines")
+        try check(try send(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil,
+                  "MCP notifications/initialized must not emit a response")
+
+        // initialize
+        let initResp = try send(["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": [:]])
+        let initResult = initResp?["result"] as? [String: Any]
+        let serverInfo = initResult?["serverInfo"] as? [String: Any]
+        try check(initResult?["protocolVersion"] as? String == MCPServer.protocolVersion, "MCP initialize protocolVersion mismatch")
+        try check(serverInfo?["name"] as? String == "usbview-hs" && serverInfo?["version"] as? String == "1.3.0-test",
+                  "MCP initialize serverInfo mismatch")
+        try check((initResult?["capabilities"] as? [String: Any])?["tools"] != nil, "MCP initialize missing tools capability")
+
+        // ping
+        let pingResp = try send(["jsonrpc": "2.0", "id": "p1", "method": "ping"])
+        try check(pingResp?["id"] as? String == "p1" && (pingResp?["result"] as? [String: Any])?.isEmpty == true,
+                  "MCP ping response mismatch")
+
+        // tools/list
+        let listResp = try send(["jsonrpc": "2.0", "id": 2, "method": "tools/list"])
+        let tools = (listResp?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
+        let toolNames = tools.compactMap { $0["name"] as? String }
+        try check(toolNames == MCPServer.toolNames, "MCP tools/list mismatch: \(toolNames)")
+
+        // tools/call refused when agentAccessEnabled == false (default)
+        try check(!server.isAgentAccessEnabled && !server.isReconnectAllowed, "MCP flags must default to false")
+        let deniedResp = try send([
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": ["name": "get_usb_topology", "arguments": [:]],
+        ])
+        let deniedResult = deniedResp?["result"] as? [String: Any]
+        let deniedText = ((deniedResult?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
+        try check(deniedResult?["isError"] as? Bool == true && deniedText.contains("Agent access is disabled"),
+                  "MCP tools/call must refuse when agentAccessEnabled is false: \(deniedText)")
+
+        // Enable agentAccessEnabled (keep agentAllowReconnect == false)
+        testDefaults.set(true, forKey: MCPServer.agentAccessKey)
+
+        // get_usb_topology without pruning
+        let topoRawResp = try send([
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": ["name": "get_usb_topology", "arguments": [:]],
+        ])
+        let topoRawResult = topoRawResp?["result"] as? [String: Any]
+        try check(topoRawResult?["isError"] == nil, "get_usb_topology failed unexpectedly")
+        let topoRawText = ((topoRawResult?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
+        let topoRawJSON = try JSONSerialization.jsonObject(with: Data(topoRawText.utf8)) as? [String: Any]
+        try check(topoRawJSON?["controller_count"] as? Int == 2 && topoRawJSON?["device_count"] as? Int == 2,
+                  "get_usb_topology full counts mismatch")
+
+        // get_usb_topology with hide_unused_ports: true
+        let topoPrunedResp = try send([
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": ["name": "get_usb_topology", "arguments": ["hide_unused_ports": true]],
+        ])
+        let topoPrunedText = (((topoPrunedResp?["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
+        let topoPrunedJSON = try JSONSerialization.jsonObject(with: Data(topoPrunedText.utf8)) as? [String: Any]
+        try check(topoPrunedJSON?["controller_count"] as? Int == 1 && topoPrunedJSON?["hide_unused_ports"] as? Bool == true,
+                  "get_usb_topology hide_unused_ports did not prune idle controller")
+
+        // find_usb_devices
+        let findResp = try send([
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": ["name": "find_usb_devices", "arguments": ["query": "acme"]],
+        ])
+        let findText = (((findResp?["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
+        let findJSON = try JSONSerialization.jsonObject(with: Data(findText.utf8)) as? [String: Any]
+        let foundDevices = findJSON?["devices"] as? [[String: Any]] ?? []
+        try check(foundDevices.count == 1
+                  && foundDevices[0]["id"] as? String == "101"
+                  && foundDevices[0]["kind"] as? String == "device"
+                  && (foundDevices[0]["storage_bsd_names"] as? [String]) == ["disk4"],
+                  "find_usb_devices mismatch: \(findText)")
+
+        // get_device_descriptors
+        let descResp = try send([
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": ["name": "get_device_descriptors", "arguments": ["entry_id": "101"]],
+        ])
+        let descResult = descResp?["result"] as? [String: Any]
+        let descText = ((descResult?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
+        try check(descResult?["isError"] == nil && descText.contains("EP 0x81"),
+                  "get_device_descriptors failed: \(descText)")
+        let recordedDescCalls = descriptorCalls.withLock { $0 }
+        try check(recordedDescCalls.count == 1 && recordedDescCalls[0].0 == 101
+                  && recordedDescCalls[0].1 == .superSpeed && recordedDescCalls[0].2 == 0x0320,
+                  "get_device_descriptors passed wrong speed/bcdUSB")
+
+        // reconnect_usb_device refused when agentAllowReconnect == false
+        let reconnectOffResp = try send([
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": ["name": "reconnect_usb_device", "arguments": ["entry_id": "101"]],
+        ])
+        let reconnectOffResult = reconnectOffResp?["result"] as? [String: Any]
+        try check(reconnectOffResult?["isError"] as? Bool == true && resetCalls.withLock { $0.isEmpty },
+                  "reconnect_usb_device must be refused when agentAllowReconnect is false")
+
+        // Enable agentAllowReconnect
+        testDefaults.set(true, forKey: MCPServer.agentAllowReconnectKey)
+
+        // Hub must be blocked
+        let reconnectHubResp = try send([
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": ["name": "reconnect_usb_device", "arguments": ["entry_id": "103"]],
+        ])
+        try check((reconnectHubResp?["result"] as? [String: Any])?["isError"] as? Bool == true
+                  && resetCalls.withLock { $0.isEmpty },
+                  "reconnect_usb_device must block hubs")
+
+        // Exclusively-owned device must be blocked
+        let reconnectOwnedResp = try send([
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": ["name": "reconnect_usb_device", "arguments": ["entry_id": "102"]],
+        ])
+        try check((reconnectOwnedResp?["result"] as? [String: Any])?["isError"] as? Bool == true
+                  && resetCalls.withLock { $0.isEmpty },
+                  "reconnect_usb_device must block exclusively-owned devices")
+
+        // Missing device must be blocked
+        let reconnectMissingResp = try send([
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": ["name": "reconnect_usb_device", "arguments": ["entry_id": "999"]],
+        ])
+        try check((reconnectMissingResp?["result"] as? [String: Any])?["isError"] as? Bool == true
+                  && resetCalls.withLock { $0.isEmpty },
+                  "reconnect_usb_device must reject missing entry_id")
+
+        // Eligible device succeeds
+        let reconnectOKResp = try send([
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": ["name": "reconnect_usb_device", "arguments": ["entry_id": "101"]],
+        ])
+        let reconnectOKResult = reconnectOKResp?["result"] as? [String: Any]
+        let reconnectOKText = ((reconnectOKResult?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
+        try check(reconnectOKResult?["isError"] == nil
+                  && reconnectOKText.contains("reset_requested")
+                  && resetCalls.withLock { $0 } == [101],
+                  "reconnect_usb_device did not call mock reset cleanly: \(reconnectOKText)")
+
+        // Status report check
+        let statusText = MCPServer.statusReport(defaults: testDefaults, executablePath: "/Applications/USBviewHS.app/Contents/MacOS/USBviewHS")
+        try check(statusText.contains("Agent access: enabled")
+                  && statusText.contains("MCP reconnect: enabled")
+                  && statusText.contains("get_usb_topology"),
+                  "MCPServer.statusReport output mismatch: \(statusText)")
+
+        // Packaged CLI `agent status`
+        let statusTask = Process()
+        statusTask.executableURL = executable
+        statusTask.arguments = ["agent", "status"]
+        let statusPipe = Pipe()
+        statusTask.standardOutput = statusPipe
+        try statusTask.run()
+        let statusBytes = statusPipe.fileHandleForReading.readDataToEndOfFile()
+        statusTask.waitUntilExit()
+        let cliStatus = String(decoding: statusBytes, as: UTF8.self)
+        try check(statusTask.terminationStatus == 0 && cliStatus.contains("Agent access: disabled")
+                  && cliStatus.contains("reconnect_usb_device"),
+                  "Packaged `agent status` CLI failed: \(cliStatus)")
     }
 }

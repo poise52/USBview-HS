@@ -75,6 +75,52 @@ app=./build/USBviewHS.app/Contents/MacOS/USBviewHS
 "$app" --details
 ```
 
+## Use with an AI agent (MCP)
+
+USBview HS includes a local stdio [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server so AI agents (Claude Code, Codex, Cursor, Claude Desktop) can inspect your USB topology directly.
+
+Agent access is **off by default**. Enable it in **Settings → Agent access (MCP)** (turning on **Allow MCP access**). Device reset/reconnect via MCP is controlled by a separate opt-in toggle (**Allow device reconnect**), also off by default.
+
+| Tool | Description |
+| --- | --- |
+| `get_usb_topology` | Return the current USB topology snapshot (controllers, hubs, ports, and connected devices) |
+| `find_usb_devices` | Search connected USB devices by name, manufacturer, `VID:PID`, serial number, BSD name, or interface |
+| `get_device_descriptors` | Read configuration descriptors, alternate settings, and endpoints for a device |
+| `reconnect_usb_device` | Reset and reconnect a USB device (requires **Allow device reconnect** to be enabled) |
+
+Once enabled, you can copy ready-to-use setup commands (or a setup prompt) directly from **Settings → Agent access (MCP)**, or configure your client manually:
+
+**Claude Code:**
+
+```sh
+claude mcp add --scope user usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+**Codex:**
+
+```sh
+codex mcp add usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+**Cursor / Claude Desktop (generic stdio MCP client):**
+
+```json
+{
+  "mcpServers": {
+    "usbview-hs": {
+      "command": "/Applications/USBviewHS.app/Contents/MacOS/USBviewHS",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Check whether agent access and reconnect permissions are currently enabled from the terminal:
+
+```sh
+/Applications/USBviewHS.app/Contents/MacOS/USBviewHS agent status
+```
+
 ## Development
 
 The [Cabal manifest](usbview-hs.cabal) defines the Haskell executable, dependencies, and topology tests. The [Haskell source](engine/) reads IOKit and builds the tree. The [Swift source](app/) displays snapshots, reads configuration descriptors through IOUSBLib, and reconnects devices through `IOUSBHostDevice.reset()`.

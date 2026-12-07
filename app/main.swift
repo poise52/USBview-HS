@@ -43,14 +43,31 @@ struct USBInspectorApp: App {
 }
 
 private let cliUsage = """
-USBviewHS [--dump-tree | --dump-json | --details | --descriptors | --storage | --network | --watch]
+USBviewHS [--dump-tree | --dump-json | --details | --descriptors | --storage | --network | --watch | mcp | --mcp | agent status]
 По умолчанию выводит дерево USB (в CLI). --watch отслеживает изменения каждые 2 секунды.
+mcp / --mcp запускает stdio JSON-RPC 2.0 MCP-сервер. agent status показывает статус доступа агентов.
 """
+
+private func isCLICommand(_ args: [String]) -> Bool {
+    guard let first = args.first else { return false }
+    return first == "-h"
+        || first.hasPrefix("--")
+        || first == "mcp"
+        || first == "agent"
+}
 
 private func runCLI(_ args: [String]) throws -> Int32 {
     let strings = AppStrings.preferred()
     if args == ["--help"] || args == ["-h"] {
         print(cliUsage)
+        return 0
+    }
+    if args == ["mcp"] || args == ["--mcp"] {
+        MCPServer().runStdio()
+        return 0
+    }
+    if args == ["agent", "status"] {
+        print(MCPServer.statusReport())
         return 0
     }
     if args == ["--descriptors"] {
@@ -81,7 +98,7 @@ private func runCLI(_ args: [String]) throws -> Int32 {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-if arguments.first == "-h" || arguments.first?.hasPrefix("--") == true {
+if isCLICommand(arguments) {
     do { exit(try runCLI(arguments)) }
     catch {
         let strings = AppStrings.preferred()

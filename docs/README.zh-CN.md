@@ -75,6 +75,52 @@ app=./build/USBviewHS.app/Contents/MacOS/USBviewHS
 "$app" --details
 ```
 
+## 配合 AI 代理使用 (MCP)
+
+USBview HS 内置本地 stdio [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 服务器，可让 AI 代理（Claude Code、Codex、Cursor、Claude Desktop）直接查看 USB 拓扑信息。
+
+代理访问**默认关闭**。请在 **设置 → 代理访问 (MCP)** 中开启 **允许 MCP 访问**。通过 MCP 重置/重新连接设备由独立开关 **允许重新连接设备** 控制，同样默认关闭。
+
+| 工具 | 说明 |
+| --- | --- |
+| `get_usb_topology` | 返回当前 USB 拓扑快照（控制器、集线器、端口及已连接设备） |
+| `find_usb_devices` | 按名称、制造商、`VID:PID`、序列号、BSD 名称或网络接口搜索已连接的 USB 设备 |
+| `get_device_descriptors` | 读取设备的配置描述符、备用设置及端点信息 |
+| `reconnect_usb_device` | 重置并重新连接 USB 设备（需先开启 **允许重新连接设备**） |
+
+开启后，你可以直接在 **设置 → 代理访问 (MCP)** 中一键复制配置命令或配置提示词，也可以手动配置客户端：
+
+**Claude Code：**
+
+```sh
+claude mcp add --scope user usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+**Codex：**
+
+```sh
+codex mcp add usbview-hs -- /Applications/USBviewHS.app/Contents/MacOS/USBviewHS mcp
+```
+
+**Cursor / Claude Desktop（通用 stdio MCP 客户端）：**
+
+```json
+{
+  "mcpServers": {
+    "usbview-hs": {
+      "command": "/Applications/USBviewHS.app/Contents/MacOS/USBviewHS",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+在终端中检查当前的代理访问与重新连接权限状态：
+
+```sh
+/Applications/USBviewHS.app/Contents/MacOS/USBviewHS agent status
+```
+
 ## 开发与测试
 
 [Cabal 清单](../usbview-hs.cabal) 定义了 Haskell 可执行文件、依赖项和拓扑测试套件。[Haskell 源码](../engine/) 负责读取 IOKit 并构建拓扑树；[Swift 源码](../app/) 负责展示快照、通过 IOUSBLib 读取配置描述符以及调用 `IOUSBHostDevice.reset()` 重新连接设备。
