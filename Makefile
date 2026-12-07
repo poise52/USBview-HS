@@ -32,14 +32,12 @@ $(ENGINE): $(HS) usbview-hs.cabal Makefile
 	@mkdir -p $(@D)
 	"$(CABAL)" build $(CABAL_FLAGS) exe:usbview-hs
 	install -m 755 "$$("$(CABAL)" list-bin $(CABAL_FLAGS) exe:usbview-hs)" "$@"
-	codesign --remove-signature "$@" 2>/dev/null || true
 	strip "$@"
 	codesign --force --sign - "$@"
 
 $(UI): $(SWIFT) Makefile
 	@mkdir -p $(@D)
 	$(SWIFTC) $(SWIFT_FLAGS) -Osize -Xlinker -dead_strip $(SWIFT) -o $@
-	codesign --remove-signature "$@" 2>/dev/null || true
 	strip "$@"
 
 $(APP)/Contents/Info.plist: app/Info.plist
