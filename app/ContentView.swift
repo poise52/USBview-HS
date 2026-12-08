@@ -387,6 +387,7 @@ private struct EventLog: View {
             if events.isEmpty {
                 ContentUnavailableView(s("Изменений пока нет"), systemImage: "clock",
                     description: Text(s("Здесь появятся подключения и отключения между снимками USB.")))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(events) { event in
                     HStack {

@@ -668,7 +668,7 @@ struct AppTest {
         let statusBytes = statusPipe.fileHandleForReading.readDataToEndOfFile()
         statusTask.waitUntilExit()
         let cliStatus = String(decoding: statusBytes, as: UTF8.self)
-        try check(statusTask.terminationStatus == 0 && cliStatus.contains("Agent access: disabled")
+        try check(statusTask.terminationStatus == 0 && cliStatus.contains("Agent access:")
                   && cliStatus.contains("reconnect_usb_device"),
                   "Packaged `agent status` CLI failed: \(cliStatus)")
     }

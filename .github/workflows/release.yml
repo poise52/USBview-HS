@@ -20,7 +20,7 @@ concurrency:
 jobs:
   release:
     if: github.event_name == 'workflow_dispatch' || github.event.deleted == false
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     defaults:
