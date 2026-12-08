@@ -2,6 +2,8 @@
 
 [English](../README.md) · **简体中文** · [Русский](README.ru.md) · [فارسی](README.fa.md)
 
+<a href="https://app.lava.top/553174570"><img src="../assets/support-lava.svg" alt="在 Lava.top 支持作者" height="36"></a>
+
 USBview HS 是一款适用于 macOS 的 USB 检查工具。它可以展示设备如何通过端口和集线器连接，并支持直接从 USB 拓扑树中重新连接设备。
 
 该应用由 SwiftUI 界面和 Haskell 命令行工具组成，两者从 macOS I/O Registry 读取同一套 USB 拓扑信息。界面默认以英文打开，可在 **Settings → Interface language** 中随时切换为 **English**、**简体中文**、**Русский** 或 **فارسی**。
@@ -137,6 +139,12 @@ cabal repl exe:usbview-hs
 如需发布新版本，请推送形如 `v1.2.3` 的标签。GitHub Actions 会使用该标签作为应用版本号，运行 `make test`，并发布 Apple Silicon ZIP 压缩包及其 SHA-256 校验文件。
 
 每次向 `main` 分支推送或提交指向 `main` 的 Pull Request 时，CI 也会自动运行 `make test`，可在对应 CI 运行页面的 **Artifacts** 中下载测试构建产物。若要为已有标签触发发布构建，请在 **Actions → Release for Apple Silicon → Run workflow** 中选择 `main` 并输入标签名。
+
+## 支持项目
+
+如果 USBview HS 对你有帮助，欢迎打赏支持项目持续开发（以及未来的 Apple Developer 公证构建）：
+
+<a href="https://app.lava.top/553174570"><img src="../assets/support-lava.svg" alt="在 Lava.top 支持作者" height="40"></a>
 
 ## 许可证
 

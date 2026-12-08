@@ -2,6 +2,8 @@
 
 [English](../README.md) · [简体中文](README.zh-CN.md) · [Русский](README.ru.md) · **فارسی**
 
+<a href="https://app.lava.top/553174570"><img src="../assets/support-lava.svg" alt="حمایت در Lava.top" height="36"></a>
+
 <div dir="rtl">
 
 USBview HS یک ابزار بررسی USB برای macOS است. این برنامه نحوه اتصال دستگاه‌ها از طریق پورت‌ها و هاب‌ها را نمایش می‌دهد و به شما امکان می‌دهد یک دستگاه را مستقیماً از درخت USB دوباره متصل کنید.
@@ -171,6 +173,12 @@ cabal repl exe:usbview-hs
 برای انتشار نسخه جدید، برچسبی به شکل `v1.2.3` پوش کنید. GitHub Actions از این برچسب برای نسخه برنامه استفاده می‌کند، `make test` را اجرا می‌نماید و فایل ZIP برای Apple Silicon همراه با چک‌سام SHA-256 منتشر می‌کند.
 
 در هر push به `main` و هر pull request به آن نیز `make test` اجرا می‌شود و بسته آزمایش‌شده از بخش **Artifacts** قابل دانلود است. برای ساخت انتشار روی یک برچسب موجود، به **Actions → Release for Apple Silicon → Run workflow** بروید، `main` را انتخاب کرده و برچسب را وارد کنید.
+
+## حمایت از پروژه
+
+اگر USBview HS برایتان مفید بوده، می‌توانید با ارسال حمایت مالی به توسعه ادامه پروژه (و تهیه حساب Apple Developer برای نسخه‌های نوترایزشده) کمک کنید:
+
+<a href="https://app.lava.top/553174570"><img src="../assets/support-lava.svg" alt="حمایت در Lava.top" height="40"></a>
 
 ## مجوز
 

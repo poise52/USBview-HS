@@ -2,6 +2,8 @@
 
 **English** · [简体中文](docs/README.zh-CN.md) · [Русский](docs/README.ru.md) · [فارسی](docs/README.fa.md)
 
+<a href="https://app.lava.top/553174570"><img src="assets/support-lava.svg" alt="Support on Lava.top" height="36"></a>
+
 USBview HS is a USB inspector for macOS. It shows how devices connect through ports and hubs and lets you reconnect a device from the USB tree.
 
 The app pairs a SwiftUI window with a Haskell command-line tool. Both read the same USB topology from the macOS I/O Registry. The interface opens in English by default. Choose **English**, **简体中文**, **Русский**, or **فارسی** in **Settings → Interface language** to switch immediately.
@@ -137,6 +139,12 @@ Run `make test` to check both languages together. It runs the topology and Swift
 To publish a release, push a tag in the form `v1.2.3`. GitHub Actions uses the tag for the app version, runs `make test`, and publishes the Apple Silicon ZIP and its SHA-256 checksum.
 
 Every push to `main` and every pull request targeting it also runs `make test`. Download the tested app from the CI run’s **Artifacts** section. To build a release for an existing tag, open **Actions → Release for Apple Silicon → Run workflow**, select `main`, and enter the tag.
+
+## Support
+
+If USBview HS saves you time, you can leave a tip to support further development (and help fund an Apple Developer account for notarized releases):
+
+<a href="https://app.lava.top/553174570"><img src="assets/support-lava.svg" alt="Support on Lava.top" height="40"></a>
 
 ## License
 
