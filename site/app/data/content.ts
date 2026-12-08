@@ -16,7 +16,7 @@ export const COPY = {
       titleEmphasis: 'without crawling under the desk.',
       subtitle:
         'A native macOS USB inspector backed by a Haskell IORegistry engine. Explore live bus topology, read configuration descriptors, reset frozen peripherals in one click, or connect local AI agents over MCP.',
-      downloadCta: 'Download v1.4.0',
+      downloadCta: 'Download',
       githubCta: 'View on GitHub',
       docsCta: 'Read Docs',
       metaZip: '~5.8 MB zip · MIT License · Free & Open Source',
@@ -196,7 +196,7 @@ export const COPY = {
       titleEmphasis: 'без перетыкания проводов под столом.',
       subtitle:
         'Нативный инспектор USB для macOS с движком на Haskell, читающим IORegistry напрямую. Смотрите дерево шин, декодируйте дескрипторы, переподключайте зависшие устройства в один клик и подключайте ИИ-агентов по MCP.',
-      downloadCta: 'Скачать v1.4.0',
+      downloadCta: 'Скачать',
       githubCta: 'GitHub',
       docsCta: 'Документация',
       metaZip: '~5.8 МБ zip · Лицензия MIT · Бесплатно и Open Source',

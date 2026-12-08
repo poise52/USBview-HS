@@ -3,6 +3,7 @@ import { AlertTriangle, Download } from 'lucide-vue-next'
 import { CLI_COMMANDS, MCP_TABS, SITE } from '~/data/site'
 
 const { locale, t } = useSiteLocale()
+const release = useLatestRelease()
 
 useHead({
   title: 'Docs — USBview HS',
@@ -19,7 +20,7 @@ make test`
     <div class="hero-atmosphere border-b" style="border-color: var(--border);">
       <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
         <p class="font-mono-code text-[11px] uppercase tracking-widest" style="color: var(--accent);">
-          {{ SITE.name }} · {{ SITE.tag }}
+          {{ SITE.name }} · {{ release.tag }}
         </p>
         <h1 class="mt-2 font-display text-3xl font-medium tracking-tight sm:text-4xl">
           {{ t.docs.title }}
@@ -64,11 +65,11 @@ make test`
             </p>
             <div class="mt-5">
               <a
-                :href="SITE.downloadUrl"
+                :href="release.downloadUrl"
                 class="btn-primary inline-flex h-9 items-center gap-2 rounded-[var(--radius-sm)] px-4 text-xs font-semibold"
               >
                 <Download class="h-3.5 w-3.5" :stroke-width="2" />
-                <span>{{ t.hero.downloadCta }} ({{ SITE.zipSize }})</span>
+                <span>{{ t.hero.downloadCta }} {{ release.tag }} ({{ release.zipSize }})</span>
               </a>
             </div>
             <p class="mt-5 text-sm leading-relaxed sm:text-base" style="color: var(--muted);">

@@ -1,10 +1,9 @@
 export const SITE = {
   name: 'USBview HS',
-  version: '1.4.0',
-  tag: 'v1.4.0',
   githubUrl: 'https://github.com/poise52/USBview-HS',
   releasesUrl: 'https://github.com/poise52/USBview-HS/releases',
-  downloadUrl: 'https://github.com/poise52/USBview-HS/releases/download/v1.4.0/USBviewHS-1.4.0-macos-arm64.zip',
+  latestReleaseApiUrl: 'https://api.github.com/repos/poise52/USBview-HS/releases/latest',
+  downloadUrl: 'https://github.com/poise52/USBview-HS/releases/latest',
   lavaTopUrl: 'https://app.lava.top/553174570',
   appPath: '/Applications/USBviewHS.app/Contents/MacOS/USBviewHS',
   quarantineCmd: 'xattr -dr com.apple.quarantine "/Applications/USBviewHS.app"',

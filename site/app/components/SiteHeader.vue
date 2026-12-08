@@ -3,6 +3,7 @@ import { Github, Heart } from 'lucide-vue-next'
 import { SITE } from '~/data/site'
 
 const { locale, t, toggleLocale } = useSiteLocale()
+const release = useLatestRelease()
 const route = useRoute()
 const baseURL = useRuntimeConfig().app.baseURL
 </script>
@@ -20,7 +21,7 @@ const baseURL = useRuntimeConfig().app.baseURL
           class="hidden rounded-md border px-1.5 py-0.5 font-mono-code text-[10px] tracking-wide sm:inline-block"
           style="border-color: var(--border); background-color: var(--surface); color: var(--muted);"
         >
-          {{ SITE.tag }}
+          {{ release.tag }}
         </span>
       </NuxtLink>
 

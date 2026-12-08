@@ -6,6 +6,8 @@ on:
     paths:
       - 'site/**'
       - '.github/workflows/pages.yml'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
 
       - uses: actions/setup-node@v4
@@ -39,10 +43,17 @@ jobs:
         working-directory: site
         run: npm ci
 
+      - name: Resolve latest release tag
+        id: latest_tag
+        run: |
+          tag=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
       - name: Generate static site
         working-directory: site
         env:
           NUXT_APP_BASE_URL: ${{ steps.pages.outputs.base_path != '' && format('{0}/', steps.pages.outputs.base_path) || '/' }}
+          NUXT_PUBLIC_RELEASE_TAG: ${{ steps.latest_tag.outputs.tag }}
         run: npm run generate
 
       - name: Upload Pages artifact

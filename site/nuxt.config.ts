@@ -1,4 +1,19 @@
+import { execFileSync } from 'node:child_process'
 import tailwindcss from '@tailwindcss/vite'
+
+function detectReleaseTag(): string {
+  if (process.env.NUXT_PUBLIC_RELEASE_TAG) {
+    return process.env.NUXT_PUBLIC_RELEASE_TAG
+  }
+  try {
+    const tags = execFileSync('git', ['tag', '--sort=-v:refname'], { encoding: 'utf8' })
+      .split(/\r?\n/)
+      .map((t) => t.trim())
+    return tags.find((t) => /^v\d+\.\d+\.\d+$/.test(t)) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-03-01',
@@ -7,6 +22,11 @@ export default defineNuxtConfig({
   },
   devtools: { enabled: false },
   ssr: true,
+  runtimeConfig: {
+    public: {
+      releaseTag: detectReleaseTag(),
+    },
+  },
   css: ['~/assets/css/main.css'],
   vite: {
     plugins: [tailwindcss()],

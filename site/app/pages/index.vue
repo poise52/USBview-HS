@@ -4,6 +4,7 @@ import { FUNDING_GOALS } from '~/data/goals'
 import { MCP_TABS, MCP_TOOLS, SITE } from '~/data/site'
 
 const { t } = useSiteLocale()
+const release = useLatestRelease()
 const baseURL = useRuntimeConfig().app.baseURL
 
 type ShowcaseTab = 'overview' | 'pruned' | 'simple' | 'device'
@@ -61,11 +62,11 @@ function splitTag(tag: string) {
 
             <div class="mt-8 flex flex-wrap items-center gap-2.5">
               <a
-                :href="SITE.downloadUrl"
+                :href="release.downloadUrl"
                 class="btn-primary inline-flex h-10 items-center gap-2 rounded-[var(--radius-sm)] px-5 text-sm font-semibold"
               >
                 <Download class="h-4 w-4" :stroke-width="2" />
-                <span>{{ t.hero.downloadCta }}</span>
+                <span>{{ t.hero.downloadCta }} {{ release.tag }}</span>
               </a>
 
               <a
