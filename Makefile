@@ -25,7 +25,7 @@ STRINGS := $(patsubst app/%,$(APP)/Contents/Resources/%,$(LPROJ_SRC))
 HS := $(wildcard engine/*.hs)
 SWIFT := $(wildcard app/*.swift)
 
-.PHONY: build run tree dump watch descriptors test clean
+.PHONY: build run tree dump watch descriptors test test-reconnect clean
 build: $(APP)/Contents/_CodeSignature/CodeResources
 
 $(ENGINE): $(HS) usbview-hs.cabal Makefile
@@ -74,6 +74,10 @@ test: build build/test-app
 	"$(CABAL)" test $(CABAL_FLAGS) test:topology --test-show-details=direct
 	build/test-app "$(UI)"
 	codesign --verify --deep --strict $(APP)
+
+test-reconnect: build build/test-app
+	@test -n "$(DEVICE)" || { echo "Usage: make test-reconnect DEVICE=VID:PID" >&2; exit 1; }
+	build/test-app "$(UI)" --reconnect "$(DEVICE)"
 
 clean:
 	rm -rf build

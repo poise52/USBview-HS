@@ -11,6 +11,10 @@ struct AppTest {
         let valid: [UInt8] = [9, 2, 25, 0, 1, 1, 0, 128, 50, 9, 4, 0, 0, 1, 3, 1, 2, 0, 7, 5, 129, 3, 64, 0, 10]
         let executable = URL(fileURLWithPath: CommandLine.arguments[1])
         let appURL = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        if CommandLine.arguments.dropFirst(2).first == "--reconnect" {
+            try await reconnectLive(CommandLine.arguments.last ?? "", engine: appURL.appendingPathComponent("Contents/Helpers/usbview-hs"))
+            return
+        }
         guard let bundle = Bundle(url: appURL) else { throw InspectorError("Missing app bundle") }
         let english = AppStrings(.english, bundle: bundle)
         let chinese = AppStrings(.chinese, bundle: bundle)
@@ -212,6 +216,22 @@ struct AppTest {
                                children: [diskChild])
         try check(diskNode.storageBSDNames == ["disk4", "disk4s1"], "Storage BSD names mismatch: \(diskNode.storageBSDNames)")
 
+        try check(diskNode.reconnectWarning(english).contains("disk4, disk4s1"), "Storage warning must list volumes")
+        let receiver = device("52", fields: [
+            Field(key: "interfaceClass", section: "Интерфейс 0", label: "Класс", value: "HID · 0x03"),
+            Field(key: "interfaceProtocol", section: "Интерфейс 0", label: "Протокол", value: "2"),
+        ])
+        let headset = device("53", fields: [
+            Field(key: "interfaceClass", section: "Интерфейс 0", label: "Класс", value: "HID · 0x03"),
+            Field(key: "interfaceProtocol", section: "Интерфейс 0", label: "Протокол", value: "0"),
+            Field(key: "interfaceClass", section: "Интерфейс 1", label: "Класс", value: "Audio · 0x01"),
+            Field(key: "interfaceProtocol", section: "Интерфейс 1", label: "Протокол", value: "1"),
+        ])
+        let adapter = device("54", fields: [Field(key: "networkInterface", section: "Сеть · en7", label: "Интерфейс", value: "en7")])
+        try check(receiver.reconnectWarning(english).contains("keyboard or mouse"), "Input device warning missing")
+        try check(!headset.reconnectWarning(english).contains("keyboard or mouse"), "Audio device reported as input device")
+        try check(adapter.reconnectWarning(english).contains("en7"), "Network warning missing")
+
         recover.apply(baseline, at: Date())
         recover.selection = target.id
         await recover.reconnect(target, reset: resetSelected,
@@ -357,6 +377,25 @@ struct AppTest {
             try check(error.message.contains("отключилось"), "Unexpected missing-service result")
         }
 
+        do {
+            try USBReconnect.bounded(by: 0.1) { Thread.sleep(forTimeInterval: 1) }
+            throw InspectorError("Reset timeout did not fire")
+        } catch let error as InspectorError {
+            try check(error.message.contains("вовремя"), "Unexpected reset timeout error: \(error.message)")
+        }
+        do {
+            try USBReconnect.bounded(by: 5) { throw InspectorError("driver busy") }
+            throw InspectorError("Reset failure lost")
+        } catch let error as InspectorError {
+            try check(error.message == "driver busy", "Unexpected reset failure: \(error.message)")
+        }
+
+        var root = statfs()
+        try check(statfs("/", &root) == 0, "statfs failed")
+        let rootDisk = withUnsafeBytes(of: root.f_mntfromname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            .replacingOccurrences(of: "/dev/", with: "")
+        try check(try USBReconnect.mountedVolumes(among: [rootDisk, "disk9999"]) == [rootDisk], "Mounted volume check failed for \(rootDisk)")
+
         let sh = URL(fileURLWithPath: "/bin/sh")
         let okWithStderr = try Engine.capture(
             executableURL: sh,
@@ -397,8 +436,31 @@ struct AppTest {
         let real = try JSONDecoder().decode(Snapshot.self, from: bytes)
         try check(real.schema == 2 && Set(real.nodes.map(\.id)).count == real.nodes.count, "Invalid live snapshot")
 
+        let link = FileManager.default.temporaryDirectory.appendingPathComponent("usbview-\(UUID().uuidString)")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: executable.absoluteURL)
+        defer { try? FileManager.default.removeItem(at: link) }
+        let linked = try Engine.capture(executableURL: link)
+        try check(linked.0.schema == 2, "Symlinked CLI failed")
+
         try testMCP(english: english, executable: executable)
         print("OK · descriptor bounds, search, selection, events, MCP, packaged CLI (\(real.controllers.count) controllers)")
+    }
+
+    @MainActor static func reconnectLive(_ vendorProduct: String, engine: URL) async throws {
+        let capture: @Sendable () throws -> (Snapshot, Data) = { try Engine.capture(executableURL: engine) }
+        let before = try capture().0
+        let matches = before.nodes.filter { $0.kind == .device && $0.identity?.vendorProduct == vendorProduct.uppercased() }
+        guard matches.count == 1, let target = matches.first else {
+            throw InspectorError("Expected one device with VID:PID \(vendorProduct), found \(matches.count)")
+        }
+        let model = Inspector()
+        model.apply(before, at: Date())
+        await model.reconnect(target, capture: capture)
+        let status = model.reconnectMessage?.text(.russian) ?? ""
+        guard case .returned = model.reconnectMessage else { throw InspectorError(status) }
+        let ids = model.events.map(\.device.id)
+        try check(ids.count == 2 && ids.contains(target.id), "Unexpected events: \(ids)")
+        print("OK · \(target.title) \(target.id) → \(ids.first { $0 != target.id } ?? "")")
     }
 
     static func testMCP(english: AppStrings, executable: URL) throws {
@@ -436,7 +498,8 @@ struct AppTest {
                 Field(key: "usbVersion", section: "Устройство", label: "Версия USB", value: "3.20"),
                 Field(key: "bsdName", section: "Накопитель · disk4", label: "BSD-имя", value: "disk4"),
             ],
-            children: []
+            children: [],
+            identity: DeviceIdentity(path: "/bus/port1/ssd", locationID: 1, vendorProduct: "1234:5678", serial: "S1")
         )
         let owned = USBNode(
             id: "102",
@@ -468,6 +531,11 @@ struct AppTest {
         ])
         let mockSnapshot = Snapshot(schema: 2, controllers: [activeController, idleController])
 
+        var returnedSSD = USBNode(id: "111", kind: .device, title: ssd.title, subtitle: ssd.subtitle, fields: ssd.fields, children: [])
+        returnedSSD.identity = ssd.identity
+        let returnedSnapshot = Snapshot(schema: 2, controllers: [returnedSSD])
+
+        let deviceReturns = OSAllocatedUnfairLock(initialState: false)
         let resetCalls = OSAllocatedUnfairLock(initialState: [UInt64]())
         let descriptorCalls = OSAllocatedUnfairLock(initialState: [(UInt64, USBSpeed?, UInt16?)]())
 
@@ -475,14 +543,15 @@ struct AppTest {
             defaults: testDefaults,
             strings: english,
             serverVersion: "1.3.0-test",
-            capture: { (mockSnapshot, Data()) },
+            capture: { (deviceReturns.withLock { $0 } && resetCalls.withLock { !$0.isEmpty } ? returnedSnapshot : mockSnapshot, Data()) },
             readDescriptors: { id, speed, bcdUSB, _ in
                 descriptorCalls.withLock { $0.append((id, speed, bcdUSB)) }
                 return "Configuration 1 · 1 interfaces\n  EP 0x81 · Bulk · packet 1024 B"
             },
             reset: { id in
                 resetCalls.withLock { $0.append(id) }
-            }
+            },
+            returnTimeout: .zero
         )
 
         func send(_ request: [String: Any]) throws -> [String: Any]? {
@@ -545,6 +614,9 @@ struct AppTest {
         let topoRawJSON = try JSONSerialization.jsonObject(with: Data(topoRawText.utf8)) as? [String: Any]
         try check(topoRawJSON?["controller_count"] as? Int == 2 && topoRawJSON?["device_count"] as? Int == 2,
                   "get_usb_topology full counts mismatch")
+        try check(topoRawText.contains("\"Port 1\"") && topoRawText.contains("\"Manufacturer\"")
+                  && topoRawText.range(of: "[А-Яа-я]", options: .regularExpression) == nil,
+                  "get_usb_topology must be localized: \(topoRawText)")
 
         // get_usb_topology with hide_unused_ports: true
         let topoPrunedResp = try send([
@@ -647,9 +719,23 @@ struct AppTest {
         let reconnectOKResult = reconnectOKResp?["result"] as? [String: Any]
         let reconnectOKText = ((reconnectOKResult?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
         try check(reconnectOKResult?["isError"] == nil
-                  && reconnectOKText.contains("reset_requested")
+                  && reconnectOKText.contains("\"status\":\"unconfirmed\"")
                   && resetCalls.withLock { $0 } == [101],
-                  "reconnect_usb_device did not call mock reset cleanly: \(reconnectOKText)")
+                  "reconnect_usb_device must report an unconfirmed return: \(reconnectOKText)")
+
+        resetCalls.withLock { $0.removeAll() }
+        deviceReturns.withLock { $0 = true }
+        let returnedResp = try send([
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "tools/call",
+            "params": ["name": "reconnect_usb_device", "arguments": ["entry_id": "101"]],
+        ])
+        let returnedText = (((returnedResp?["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first)?["text"] as? String ?? ""
+        try check(returnedText.contains("\"status\":\"reconnected\"")
+                  && returnedText.contains("\"entry_id\":\"111\"")
+                  && returnedText.contains("\"previous_entry_id\":\"101\""),
+                  "reconnect_usb_device must report the returned device: \(returnedText)")
 
         // Status report check
         let statusText = MCPServer.statusReport(defaults: testDefaults, executablePath: "/Applications/USBviewHS.app/Contents/MacOS/USBviewHS")

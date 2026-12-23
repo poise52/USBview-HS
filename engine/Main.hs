@@ -4,6 +4,7 @@ import Control.Concurrent (threadDelay)
 import Control.Exception (displayException, try)
 import qualified Data.Text.Lazy.IO as TL
 import Data.Time (getZonedTime, defaultTimeLocale, formatTime)
+import Localize
 import Output
 import Registry
 import System.Environment (getArgs)
@@ -23,39 +24,41 @@ main = do
   hSetEncoding stdout utf8
   hSetEncoding stderr utf8
   args <- getArgs
+  t <- loadCatalog
+  let text = map (localize t) <$> snapshot
+      subset ks empty = do
+        out <- detailsText ((`elem` ks) . factKey) <$> text
+        if null out then putStrLn (t empty) else putStr out
   case args of
-    [] -> snapshot >>= putStr . treeText
-    ["--dump-tree"] -> snapshot >>= putStr . treeText
+    [] -> text >>= putStr . treeText t
+    ["--dump-tree"] -> text >>= putStr . treeText t
     ["--dump-json"] -> snapshot >>= TL.putStrLn . snapshotJSON
-    ["--details"] -> snapshot >>= putStr . detailsText (const True)
+    ["--details"] -> text >>= putStr . detailsText (const True)
     ["--storage"] -> subset storageKeys "Накопители USB не обнаружены."
     ["--network"] -> subset networkKeys "Сетевые адаптеры USB не обнаружены."
-    ["--watch"] -> watch
+    ["--watch"] -> watch t text
     ["--help"] -> putStr usage
     ["-h"] -> putStr usage
     _ -> die usage
   where
     storageKeys = ["bsdName", "mediaSize", "mediaContent", "writable"]
     networkKeys = ["networkInterface", "mtu", "ethernetSpeed", "linkStatus", "macAddress"]
-    subset ks empty = do
-      out <- detailsText ((`elem` ks) . factKey) <$> snapshot
-      if null out then putStrLn empty else putStr out
 
-watch :: IO ()
-watch = do
+watch :: Translate -> IO [Node] -> IO ()
+watch t text = do
   hSetBuffering stdout LineBuffering
-  first <- try snapshot
+  first <- try text
   case first of
     Left err -> hPutStrLn stderr (displayException (err :: IOError)) >> loop Nothing
-    Right initial -> putStr (treeText initial) >> loop (Just (deviceIndex initial))
+    Right initial -> putStr (treeText t initial) >> loop (Just (deviceIndex initial))
   where
     loop previous = do
       threadDelay 2000000
-      result <- try snapshot
+      result <- try text
       case result of
         Left err -> hPutStrLn stderr (displayException (err :: IOError)) >> loop previous
         Right roots -> case previous of
-          Nothing -> putStr (treeText roots) >> loop (Just (deviceIndex roots))
+          Nothing -> putStr (treeText t roots) >> loop (Just (deviceIndex roots))
           Just old -> do
             now <- formatTime defaultTimeLocale "%T" <$> getZonedTime
             let current = deviceIndex roots

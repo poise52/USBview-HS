@@ -97,15 +97,11 @@ struct MenuPanel: View {
             }
             if let pending = target, model.reconnectingID == nil,
                model.snapshot?.nodes.contains(where: { $0.id == pending.id }) == true {
-                let disks = pending.storageBSDNames
                 VStack(alignment: .leading, spacing: 8) {
                     Text(s.format("Переподключить «%@»?", pending.title))
                         .font(.callout.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(disks.isEmpty
-                         ? s("macOS кратко отключит это USB-устройство и попробует подключить его заново.")
-                         : s.format("Сначала извлеките тома этого накопителя (%@) в Finder. Сброс прерывает операции с диском.",
-                                    disks.joined(separator: ", ")))
+                    Text(pending.reconnectWarning(s))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -166,13 +162,7 @@ struct ConfirmReconnect: ViewModifier {
                 Task { await model.reconnect(node) }
             }
         } message: { node in
-            let disks = node.storageBSDNames
-            if !disks.isEmpty {
-                Text(s.format("Сначала извлеките тома этого накопителя (%@) в Finder. Сброс прерывает операции с диском.",
-                              disks.joined(separator: ", ")))
-            } else {
-                Text(s("macOS кратко отключит это USB-устройство и попробует подключить его заново."))
-            }
+            Text(node.reconnectWarning(s))
         }
     }
 }

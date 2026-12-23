@@ -47,6 +47,10 @@ struct AppStrings: Sendable {
         return bundle == .main ? cached(language) : AppStrings(language, bundle: bundle)
     }
 
+    var catalogPath: String? {
+        translations?.path(forResource: "Localizable", ofType: "strings")
+    }
+
     func callAsFunction(_ key: String) -> String {
         translations?.localizedString(forKey: key, value: key, table: nil) ?? key
     }
@@ -81,6 +85,15 @@ struct AppStrings: Sendable {
         default: break
         }
         return field.value
+    }
+
+    func localized(_ field: Field) -> Field {
+        Field(key: field.key, section: section(field.section), label: self(field.label), value: value(field))
+    }
+
+    func localized(_ node: USBNode) -> USBNode {
+        USBNode(id: node.id, kind: node.kind, title: title(node), subtitle: node.subtitle,
+                fields: node.fields.map(localized), children: node.children.map(localized), identity: node.identity)
     }
 
     func error(_ error: any Error) -> String {

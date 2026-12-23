@@ -22,19 +22,22 @@ struct MCPServer {
     let capture: CaptureHandler
     let readDescriptors: DescriptorHandler
     let reset: ResetHandler
+    let returnTimeout: Duration
 
     init(defaults: UserDefaults = .standard,
          strings: AppStrings = .english,
          serverVersion: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0",
          capture: @escaping CaptureHandler = { try Engine.capture() },
          readDescriptors: @escaping DescriptorHandler = { try Descriptors.read($0, speed: $1, bcdUSB: $2, strings: $3) },
-         reset: @escaping ResetHandler = { try USBReconnect.reset(entryID: $0) }) {
+         reset: @escaping ResetHandler = { try USBReconnect.reset(entryID: $0) },
+         returnTimeout: Duration = .seconds(10)) {
         self.defaults = defaults
         self.strings = strings
         self.serverVersion = serverVersion
         self.capture = capture
         self.readDescriptors = readDescriptors
         self.reset = reset
+        self.returnTimeout = returnTimeout
     }
 
     var isAgentAccessEnabled: Bool {
@@ -90,7 +93,7 @@ struct MCPServer {
         do {
             raw = try JSONSerialization.jsonObject(with: data, options: [])
         } catch {
-            return encodeJSONRPCError(id: NSNull(), code: -32700, message: "Parse error: \(error.localizedDescription)")
+            return encodeJSONRPCError(id: NSNull(), code: -32700, message: "Parse error")
         }
 
         guard let object = raw as? [String: Any] else {
@@ -180,7 +183,7 @@ struct MCPServer {
                     logicalCount: snapshot.nodes.filter { $0.kind == .hub }.count,
                     pairedIDs: summary.pairedIDs.sorted()
                 ),
-                controllers: controllers
+                controllers: controllers.map(strings.localized)
             )
             return try toolJSON(payload)
         } catch {
@@ -202,7 +205,7 @@ struct MCPServer {
                         kind: node.kind.rawValue,
                         title: strings.title(node),
                         subtitle: node.subtitle,
-                        fields: node.fields,
+                        fields: node.fields.map(strings.localized),
                         reconnectBlockedReason: node.reconnectBlockedReason(strings),
                         storageBSDNames: node.storageBSDNames
                     )
@@ -266,12 +269,16 @@ struct MCPServer {
                 return toolError(blockedReason)
             }
             try reset(numericID)
+            let returned = USBReconnect.awaitReturn(of: node, excluding: Set(snapshot.nodes.map(\.id)),
+                                                    timeout: returnTimeout, capture: capture)
+            let current = returned ?? node
             let payload = ReconnectPayload(
-                status: "reset_requested",
-                entryID: node.id,
-                title: strings.title(node),
-                subtitle: node.subtitle,
-                message: "USB reset requested for \(strings.title(node)) (\(node.id))."
+                status: returned == nil ? "unconfirmed" : "reconnected",
+                entryID: current.id,
+                previousEntryID: node.id,
+                title: strings.title(current),
+                subtitle: current.subtitle,
+                message: (returned == nil ? ReconnectNotice.unconfirmed(node.title) : .returned(current.title)).text(strings)
             )
             return try toolJSON(payload)
         } catch {
@@ -376,7 +383,7 @@ struct MCPServer {
             ],
             [
                 "name": "reconnect_usb_device",
-                "description": "Reset and reconnect a connected USB device by IORegistry entry ID. Requires both Agent access and MCP reconnect to be enabled in USBview HS Settings.",
+                "description": "Reset a connected USB device by IORegistry entry ID and wait for it to return on the same port. The status is reconnected (with the new entry_id) or unconfirmed. Hubs, exclusively owned devices, and drives with mounted volumes are refused. Requires both Agent access and MCP reconnect to be enabled in USBview HS Settings.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
@@ -460,6 +467,7 @@ private struct DescriptorsPayload: Encodable {
 private struct ReconnectPayload: Encodable {
     let status: String
     let entryID: String
+    let previousEntryID: String
     let title: String
     let subtitle: String
     let message: String
@@ -467,6 +475,7 @@ private struct ReconnectPayload: Encodable {
     enum CodingKeys: String, CodingKey {
         case status
         case entryID = "entry_id"
+        case previousEntryID = "previous_entry_id"
         case title, subtitle, message
     }
 }

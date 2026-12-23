@@ -38,9 +38,9 @@ snapshotJSON roots = toLazyText (object [("schema", singleton '2'), ("controller
 safeText :: String -> String
 safeText = map (\c -> if isControl c then ' ' else c)
 
-treeText :: [Node] -> String
-treeText [] = "USB-контроллеры не обнаружены.\n"
-treeText roots = unlines (concatMap (draw "" "") roots)
+treeText :: (String -> String) -> [Node] -> String
+treeText t [] = t "USB-контроллеры не обнаружены." ++ "\n"
+treeText _ roots = unlines (concatMap (draw "" "") roots)
   where
     draw prefix edge n =
       let kids = children n

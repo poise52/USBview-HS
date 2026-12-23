@@ -4,7 +4,9 @@ import Control.Monad (unless)
 import qualified Data.ByteString as BS
 import Data.List (isInfixOf)
 import qualified Data.Map.Strict as Map
+import qualified Data.Text as T
 import qualified Data.Text.Lazy as TL
+import Localize
 import Output
 import Properties
 import Registry
@@ -43,7 +45,7 @@ main = do
   let json = TL.unpack (snapshotJSON forest)
   must "JSON includes schema 2 and field keys" ("\"schema\":2" `isInfixOf` json && "\"key\":\"bsdName\"" `isInfixOf` json)
   must "JSON escapes control characters, quotes and preserves Unicode" ("Клавиатура\\\"\\u000a\\u0000" `isInfixOf` json)
-  must "terminal labels have no control characters" ('\NUL' `notElem` treeText forest)
+  must "terminal labels have no control characters" ('\NUL' `notElem` treeText id forest)
   let previous = deviceIndex forest
       replug = deviceIndex (buildTree [raw 1 Controller "Bus" [] [hub {descendants = [child {rid = 300}]}]] [])
   must "same device name re-enumerated with new registry ID" (map (\(s,n) -> (s,nodeID n)) (changes previous replug)
@@ -110,5 +112,19 @@ main = do
      && length (filter ((== "linkStatus") . factKey) nicFacts) == 2)
   must "IOMACAddress formats 6-byte MAC and ignores malformed length"
     (filter ((== "macAddress") . factKey) nicFacts == [Fact "macAddress" "Сеть · en1" "MAC" "AA:BB:CC:DD:EE:01"])
+
+  let catalog = parseCatalog (T.pack (unlines
+        ["/* header */", "\"Порт %@\" = \"Port %@\";", "\"Сеть · %@\" = \"Network · %@\";",
+         "\"Интерфейс\" = \"Interface\";", "\"Активен\" = \"Active\";", "\"По интерфейсам · %@\" = \"By interface · %@\";"]))
+      named = dev 600 "Активен" [("bDeviceClass", Number 0)] [netActive]
+      english = walk (map (localize catalog) (buildTree [raw 1 Controller "Bus" [] [p1, named]] []))
+      englishFacts = concatMap facts english
+  must "catalog translates port titles and keeps device names"
+    ([title n | n <- english, kind n /= Bus] == ["Port 1", "Активен"])
+  must "catalog translates sections, labels and known values"
+    (Fact "networkInterface" "Network · en1" "Interface" "en1" `elem` englishFacts
+     && any (\f -> (factKey f, value f) == ("linkStatus", "Active")) englishFacts
+     && any (\f -> (factKey f, value f) == ("deviceClass", "By interface · 0x00")) englishFacts)
+  must "empty catalog keeps source strings" (map (localize (parseCatalog T.empty)) forest == forest)
 
   putStrLn "OK · topology, connector, speed, attribution, hotplug, JSON, edge cases"

@@ -74,6 +74,30 @@ struct USBNode: Identifiable, Codable, Equatable, Sendable {
         return nil
     }
 
+    func reconnectWarning(_ strings: AppStrings) -> String {
+        let disks = storageBSDNames
+        if !disks.isEmpty {
+            return strings.format("Сначала извлеките тома этого накопителя (%@) в Finder. Сброс прерывает операции с диском.",
+                                  disks.joined(separator: ", "))
+        }
+        var lines = [strings("macOS кратко отключит это USB-устройство и попробует подключить его заново.")]
+        if isKeyboardOrMouse {
+            lines.append(strings("Клавиатура или мышь не будет отвечать, пока устройство не вернётся."))
+        }
+        let interfaces = fields.filter { $0.key == "networkInterface" }.map(\.value)
+        if !interfaces.isEmpty {
+            lines.append(strings.format("Соединения через сетевой интерфейс %@ прервутся.", interfaces.joined(separator: ", ")))
+        }
+        return lines.joined(separator: " ")
+    }
+
+    private var isKeyboardOrMouse: Bool {
+        let hidSections = Set(fields.filter { $0.key == "interfaceClass" && $0.value.hasPrefix("HID") }.map(\.section))
+        return fields.contains {
+            $0.key == "interfaceProtocol" && ["1", "2"].contains($0.value) && hidSections.contains($0.section)
+        }
+    }
+
     var storageBSDNames: [String] {
         var seen = Set<String>()
         var names: [String] = []
