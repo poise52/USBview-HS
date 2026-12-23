@@ -47,6 +47,10 @@ Select the device in the sidebar or overview, click **Reconnect…**, and confir
 
 ![Reconnecting a USB device in USBview HS](assets/reconnect-demo.gif)
 
+A drive with mounted volumes is refused until you eject them in Finder. Before resetting a keyboard, mouse, or network adapter, the confirmation tells you what will stop working.
+
+Reconnect resets a device, not the port: port power stays on. Hubs, devices held by an exclusive driver, and devices that macOS never enumerated (they are missing from the tree) cannot be reset this way.
+
 ## Inspect the USB tree
 
 | Select | What you can see |
@@ -67,7 +71,7 @@ Search by name, manufacturer, `VID:PID`, serial number, BSD name, or network int
 | `make watch` | The initial tree, then timestamped attach and detach events until you press Ctrl+C |
 | `make descriptors` | Configuration descriptors for connected devices and hubs |
 
-To inspect one category, run the executable inside the built app. Each command works without opening a window.
+To inspect one category, run the executable inside the built app. Each command works without opening a window and prints in the interface language chosen in Settings. JSON keeps the source labels, so match fields by `key`.
 
 ```sh
 app=./build/USBviewHS.app/Contents/MacOS/USBviewHS
@@ -88,7 +92,7 @@ Agent access is **off by default**. Enable it in **Settings → Agent access (MC
 | `get_usb_topology` | Return the current USB topology snapshot (controllers, hubs, ports, and connected devices) |
 | `find_usb_devices` | Search connected USB devices by name, manufacturer, `VID:PID`, serial number, BSD name, or interface |
 | `get_device_descriptors` | Read configuration descriptors, alternate settings, and endpoints for a device |
-| `reconnect_usb_device` | Reset and reconnect a USB device (requires **Allow device reconnect** to be enabled) |
+| `reconnect_usb_device` | Reset a USB device and report whether it returned: `reconnected` with the new `entry_id`, or `unconfirmed` (requires **Allow device reconnect** to be enabled) |
 
 Once enabled, you can copy ready-to-use setup commands (or a setup prompt) directly from **Settings → Agent access (MCP)**, or configure your client manually:
 
@@ -134,7 +138,11 @@ cabal run usbview-hs -- --dump-tree
 cabal repl exe:usbview-hs
 ```
 
-Run `make test` to check both languages together. It runs the topology and Swift tests, decodes a live snapshot from the bundled executable, and verifies the app signature.
+Run `make test` to check both languages together. It runs the topology and Swift tests, decodes a live snapshot from the bundled executable, and verifies the app signature. It never resets hardware. To check a real reconnect before a release, pick a device that is safe to interrupt:
+
+```sh
+make test-reconnect DEVICE=1234:ABCD
+```
 
 To publish a release, push a tag in the form `v1.2.3`. GitHub Actions uses the tag for the app version, runs `make test`, and publishes the Apple Silicon ZIP and its SHA-256 checksum.
 

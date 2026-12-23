@@ -135,7 +135,7 @@ export const COPY = {
         heading: 'Device Reconnect & Safety',
         p1: 'Select a peripheral in the main window or click the reconnect icon in the menu bar / mini window. USBview HS calls IOUSBHostDevice.reset() and monitors the bus until the device reappears on the same port.',
         warning:
-          'Never reconnect an external drive while writing files. Eject its volumes in Finder first — USBview HS automatically detects and lists attached BSD disk names (e.g. disk4) in the confirmation dialog, and refuses to reset hubs or exclusively owned drivers.',
+          'Never reconnect an external drive while writing files. Eject its volumes in Finder first — USBview HS refuses to reset a drive while its volumes are mounted, and does not reset hubs or devices held by an exclusive driver. Port power stays on during a reset.',
       },
       mcp: {
         heading: 'AI Agent Access (MCP)',
@@ -315,7 +315,7 @@ export const COPY = {
         heading: 'Переподключение и безопасность',
         p1: 'Выберите устройство в главном окне или нажмите иконку переподключения в меню-баре / мини-окне. USBview HS вызывает IOUSBHostDevice.reset() и отслеживает возврат устройства на том же порту.',
         warning:
-          'Не переподключайте внешний накопитель во время записи файлов. Сначала извлеките тома в Finder — приложение само предупреждает и показывает BSD-имена дисков (например, disk4), а также блокирует сброс хабов и устройств с эксклюзивным драйвером.',
+          'Не переподключайте внешний накопитель во время записи файлов. Сначала извлеките тома в Finder — приложение не сбросит накопитель, пока его тома смонтированы, а также блокирует сброс хабов и устройств с эксклюзивным драйвером. Питание порта при сбросе не отключается.',
       },
       mcp: {
         heading: 'Доступ агентов (MCP)',

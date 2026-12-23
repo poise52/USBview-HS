@@ -47,6 +47,10 @@ make run
 
 ![在 USBview HS 中重新连接 USB 设备的演示](../assets/zh-CN/reconnect-demo.gif)
 
+如果存储设备仍有已挂载的宗卷，应用会拒绝重置，直到你在访达中将其推出。重置键盘、鼠标或网络适配器前，确认窗口会提示哪些功能将中断。
+
+重新连接重置的是设备而非端口，端口供电不会断开。集线器、被驱动程序独占的设备，以及 macOS 未能枚举的设备（不会出现在拓扑树中）无法通过此方式重置。
+
 ## 查看 USB 拓扑树
 
 | 选择项 | 可查看的信息 |
@@ -67,7 +71,7 @@ make run
 | `make watch` | 先输出初始拓扑树，随后持续输出带时间戳的连接/断开事件，按 Ctrl+C 退出 |
 | `make descriptors` | 输出所有已连接设备与集线器的配置描述符 |
 
-如需单独查看某一类别，可直接运行已构建应用内的可执行文件（无需打开图形界面）：
+如需单独查看某一类别，可直接运行已构建应用内的可执行文件（无需打开图形界面）。输出使用设置中选择的界面语言；JSON 保留原始标签，请通过 `key` 匹配字段：
 
 ```sh
 app=./build/USBviewHS.app/Contents/MacOS/USBviewHS
@@ -88,7 +92,7 @@ USBview HS 内置本地 stdio [Model Context Protocol (MCP)](https://modelcontex
 | `get_usb_topology` | 返回当前 USB 拓扑快照（控制器、集线器、端口及已连接设备） |
 | `find_usb_devices` | 按名称、制造商、`VID:PID`、序列号、BSD 名称或网络接口搜索已连接的 USB 设备 |
 | `get_device_descriptors` | 读取设备的配置描述符、备用设置及端点信息 |
-| `reconnect_usb_device` | 重置并重新连接 USB 设备（需先开启 **允许重新连接设备**） |
+| `reconnect_usb_device` | 重置 USB 设备并报告其是否恢复：`reconnected`（附新的 `entry_id`）或 `unconfirmed`（需先开启 **允许重新连接设备**） |
 
 开启后，你可以直接在 **设置 → 代理访问 (MCP)** 中一键复制配置命令或配置提示词，也可以手动配置客户端：
 
@@ -134,7 +138,11 @@ cabal run usbview-hs -- --dump-tree
 cabal repl exe:usbview-hs
 ```
 
-运行 `make test` 可同时验证两部分代码：它会运行 Haskell 拓扑测试与 Swift 测试、解码打包后可执行文件输出的实时快照，并校验应用签名。
+运行 `make test` 可同时验证两部分代码：它会运行 Haskell 拓扑测试与 Swift 测试、解码打包后可执行文件输出的实时快照，并校验应用签名。该命令不会重置任何硬件。如需在发布前验证真实的重新连接，请指定一个可以安全中断的设备：
+
+```sh
+make test-reconnect DEVICE=1234:ABCD
+```
 
 如需发布新版本，请推送形如 `v1.2.3` 的标签。GitHub Actions 会使用该标签作为应用版本号，运行 `make test`，并发布 Apple Silicon ZIP 压缩包及其 SHA-256 校验文件。
 
